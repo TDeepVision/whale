@@ -6,7 +6,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
@@ -58,6 +62,9 @@ inline fun <reified T : Any> NavGraphBuilder.animatedComposable(
                 materialSharedAxisXOut(targetOffsetX = { (it * OFFSET).toInt() * direction })
             }
         },
-        content = content,
+        // An opaque page, so the page underneath never shows through during a transition or back gesture.
+        content = { entry ->
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content(entry) }
+        },
     )
 }
