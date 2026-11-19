@@ -35,6 +35,9 @@ interface DownloadStorage {
     /** Deletes the folder of a direct-link download; no error if it is missing. */
     fun deleteDirectDir(taskId: String)
 
+    /** Task ids that have a direct-link folder under `rust_dl/` (empty if there is none). */
+    fun directDirIds(): Set<String>
+
     /** Free bytes on the volume holding [dir]. */
     fun usableBytes(dir: File): Long
 

@@ -10,6 +10,7 @@ import com.whale.app.data.db.DownloadHistoryDao
 import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.di.ApplicationScope
 import com.whale.app.di.IoDispatcher
+import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.ui.util.formatBytes
 import com.whale.rust.DownloadEngineInterface
 import com.whale.rust.DownloadObserver
@@ -33,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.util.UUID
@@ -131,6 +133,35 @@ class DownloadManager @Inject constructor(
         val dropped = _tasks.value.filterNot { it.state.isActive || it.state is DownloadState.Paused }
         dropped.filter { it.request.direct != null }.forEach { discardLater(it.id) }
         _tasks.update { list -> list.filter { it.state.isActive || it.state is DownloadState.Paused } }
+    }
+
+    /**
+     * Puts direct-link downloads that were stopped by an app restart back in the list as Paused.
+     * Call once at app start, after cleanupAll().
+     */
+    suspend fun restorePaused(settings: DownloadSettings) {
+        val folders = storage.directDirIds()
+        if (folders.isEmpty()) return
+        val saved = runCatching { engine.get().listResumable() }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        }
+        val restored = saved
+            .filter { entry -> entry.taskId in folders && _tasks.value.none { it.id == entry.taskId } }
+            .map { entry ->
+                val name = File(entry.destPath).name
+                val request = DownloadRequest(entry.url, settings, direct = DirectInfo(name, entry.total.toLong()), titleHint = name)
+                newTask(entry.taskId, request, null)
+                    .copy(state = DownloadState.Paused(entry.downloaded.toLong(), entry.total.toLong()))
+            }
+        if (restored.isNotEmpty()) _tasks.update { it + restored }
+
+        saved.filter { it.taskId !in folders }.forEach { entry ->
+            runCatching { engine.get().discard(entry.taskId) }
+        }
+        val savedIds = saved.map { it.taskId }.toSet()
+        // Skip ids already in the list: a download started since launch may have no saved progress yet.
+        folders.filter { id -> id !in savedIds && _tasks.value.none { it.id == id } }.forEach { storage.deleteDirectDir(it) }
     }
 
     /** Marks running tasks as failed, used when Android stops the foreground service. */

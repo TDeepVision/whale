@@ -192,6 +192,15 @@ pub trait DownloadObserver: Send + Sync {
 - **History.** `recordHistory` needs a `VideoInfo`. For direct tasks, add a small overload: title = file name, author = host, extractor = `"Direct"`, no thumbnail. It respects `privateMode` as today.
 - **Notifications.** A Paused task gets no ongoing notification. It stays visible in the task list only.
 
+- **Phase 4 decisions (2026-11-19).**
+  - Proxy users skip the probe: the engine has no proxy support, so yt-dlp downloads the link.
+  - The free-space check needs 2× the size on a fresh start, because the exporter copies the file before deleting it.
+  - Only `cancel` and `remove` discard. `interruptAll` keeps the partial file, so Retry resumes.
+  - `AlreadyRunning` waits 1 s and retries once.
+  - Restore skips the engine when `rust_dl/` is empty, deletes folders without saved progress, and discards saved progress without a folder.
+  - The history keeps non-media files (such as `.zip`) for direct tasks.
+  - The seam is the generated `DownloadEngineInterface`, injected as `dagger.Lazy`; JVM tests fake it directly.
+
 ### 4.5 Build integration
 
 - **Toolchain (one-time, Phase 0):**

@@ -8,6 +8,7 @@ import com.whale.app.core.notification.DownloadNotifications
 import com.whale.app.core.notification.NotificationObserver
 import com.whale.app.core.ytdlp.YtDlpClient
 import com.whale.app.core.ytdlp.YtDlpUpdater
+import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.di.ApplicationScope
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -25,13 +26,18 @@ class WhaleApp : Application() {
     @Inject lateinit var ytDlp: YtDlpClient
     @Inject lateinit var updater: YtDlpUpdater
     @Inject lateinit var storage: DownloadStorage
+    @Inject lateinit var settings: SettingsRepository
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
         notifications.createChannels()
         // Tasks live in memory, so folders left by a previous process (crash, kill, reinstall) are stale.
-        appScope.launch(Dispatchers.IO) { storage.cleanupAll() }
+        appScope.launch(Dispatchers.IO) {
+            storage.cleanupAll()
+            // Direct-link downloads keep their parts in rust_dl/, which cleanupAll() leaves alone.
+            downloadManager.restorePaused(settings.currentDownloadSettings())
+        }
         notificationObserver.start()
 
         // Start the foreground service whenever work appears; it stops itself when the queue empties.
