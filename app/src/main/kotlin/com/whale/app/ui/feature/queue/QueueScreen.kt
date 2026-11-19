@@ -72,7 +72,8 @@ fun QueueScreen(onNavigateBack: () -> Unit, viewModel: QueueViewModel = hiltView
                     }
                 },
                 actions = {
-                    if (tasks.any { !it.state.isActive }) {
+                    // clearFinished keeps Paused tasks, so they do not count as finished here.
+                    if (tasks.any { !it.state.isActive && it.state !is DownloadState.Paused }) {
                         IconButton(onClick = viewModel::clearFinished) {
                             Icon(Icons.Outlined.ClearAll, stringResource(R.string.clear_finished))
                         }

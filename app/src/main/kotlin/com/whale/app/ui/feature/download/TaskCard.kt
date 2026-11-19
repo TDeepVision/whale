@@ -127,7 +127,9 @@ private fun StateLine(state: DownloadState) {
             } else {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            StatusText(ProgressText.format(state.line).isolateLtr())
+            // Wrap only between the " • " parts, never inside "34.12 MB/s".
+            val line = ProgressText.format(state.line).split(" • ").joinToString(" • ") { it.replace(' ', ' ').replace("/", "/⁠") }
+            StatusText(line.isolateLtr())
         }
         is DownloadState.Paused -> {
             val total = state.total
