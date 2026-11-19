@@ -1,3 +1,6 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -9,6 +12,7 @@ plugins {
 android {
     namespace = "com.whale.app"
     compileSdk = 37
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.whale.app"
@@ -54,6 +58,10 @@ android {
     packaging {
         // yt-dlp, ffmpeg and aria2c are executed from nativeLibraryDir, so they must be extracted to disk.
         jniLibs.useLegacyPackaging = true
+        // youtubedl-android ships zip archives named lib*.zip.so; llvm-strip must not touch them.
+        jniLibs.keepDebugSymbols += "**/*.zip.so"
+        // The JNA AAR also ships ABIs whale does not support.
+        jniLibs.excludes += listOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
     }
 
     splits {
@@ -118,6 +126,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
 
+    implementation(libs.jna) { artifact { type = "aar" } }
+
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
@@ -130,6 +140,155 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
+}
+
+val rustCrate = rootProject.layout.projectDirectory.dir("rust_core")
+val rustSources = files(
+    rustCrate.dir("src"),
+    rustCrate.file("Cargo.toml"),
+    rustCrate.file("Cargo.lock"),
+    rustCrate.file(".cargo/config.toml"),
+    rustCrate.file("uniffi.toml"),
+    rustCrate.file("uniffi-bindgen.rs"),
+)
+
+val osName = providers.systemProperty("os.name")
+val cargoHome = providers.environmentVariable("CARGO_HOME")
+val userHome = providers.systemProperty("user.home")
+
+val cargoExecutable = osName
+    .zip(cargoHome.orElse("")) { os, home -> os to home }
+    .zip(userHome) { (os, home), userHomeDir ->
+        val exe = if (os.startsWith("Windows")) "cargo.exe" else "cargo"
+        val fromCargoHome = home.takeIf { it.isNotEmpty() }?.let { File(it, "bin/$exe") }
+        val fromUserHome = File(userHomeDir, ".cargo/bin/$exe")
+        when {
+            fromCargoHome != null && fromCargoHome.isFile -> fromCargoHome.absolutePath
+            fromUserHome.isFile -> fromUserHome.absolutePath
+            else -> "cargo"
+        }
+    }
+
+val hostLibrary = osName.map { os ->
+    when {
+        os.startsWith("Windows") -> "rust_core.dll"
+        os.startsWith("Mac") -> "librust_core.dylib"
+        else -> "librust_core.so"
+    }
+}
+
+val cargoNdkBuild = tasks.register<CargoNdkTask>("cargoNdkBuild") {
+    sources.from(rustSources)
+    crateDir.set(rustCrate)
+    cargo.set(cargoExecutable)
+    abis.set(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+    outputDir.set(layout.buildDirectory.dir("generated/rust/jniLibs"))
+}
+
+val uniffiBindings = tasks.register<UniffiBindingsTask>("uniffiBindings") {
+    sources.from(rustSources)
+    crateDir.set(rustCrate)
+    cargo.set(cargoExecutable)
+    hostLibName.set(hostLibrary)
+    outputDir.set(layout.buildDirectory.dir("generated/rust/kotlin"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdkBuild, CargoNdkTask::outputDir)
+        variant.sources.kotlin?.addGeneratedSourceDirectory(uniffiBindings, UniffiBindingsTask::outputDir)
+    }
+}
+
+abstract class CargoNdkTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val crateDir: DirectoryProperty
+
+    @get:Internal
+    abstract val cargo: Property<String>
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:Internal
+    abstract val ndkDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val arguments = mutableListOf(cargo.get(), "ndk")
+        abis.get().forEach { abi ->
+            arguments += listOf("-t", abi)
+        }
+        arguments += listOf("-o", outputDir.get().asFile.absolutePath, "build", "--release")
+
+        exec.exec {
+            workingDir(crateDir.get().asFile)
+            environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
+            commandLine(arguments)
+        }
+    }
+}
+
+abstract class UniffiBindingsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val crateDir: DirectoryProperty
+
+    @get:Internal
+    abstract val cargo: Property<String>
+
+    @get:Input
+    abstract val hostLibName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val outDir = outputDir.get().asFile
+        outDir.listFiles()?.forEach { it.deleteRecursively() }
+        outDir.mkdirs()
+
+        // Bindings must come from the host build: the release Android .so is stripped and carries no UniFFI metadata.
+        // `cargo run` below only builds the rlib, so build the host cdylib first.
+        exec.exec { workingDir(crateDir.get().asFile); commandLine(cargo.get(), "build", "--features", "bindgen", "--lib") }
+        exec.exec {
+            workingDir(crateDir.get().asFile)
+            commandLine(
+                cargo.get(),
+                "run",
+                "--features",
+                "bindgen",
+                "--bin",
+                "uniffi-bindgen",
+                "generate",
+                "--library",
+                "target/debug/${hostLibName.get()}",
+                "--language",
+                "kotlin",
+                "--out-dir",
+                outDir.absolutePath,
+                "--no-format",
+            )
+        }
+    }
 }
 
 
