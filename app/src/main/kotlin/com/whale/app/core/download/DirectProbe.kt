@@ -1,0 +1,67 @@
+package com.whale.app.core.download
+
+import com.whale.app.di.ApplicationScope
+import com.whale.app.di.IoDispatcher
+import com.whale.app.domain.model.DownloadSettings
+import com.whale.rust.DownloadEngineInterface
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A link the Rust engine downloads itself: a plain file, not a web page. */
+data class DirectInfo(val fileName: String, val totalBytes: Long?)
+
+/**
+ * Asks the Rust engine whether a link is a plain file. Any failure, timeout or proxy setting means
+ * "not direct", so yt-dlp is never blocked.
+ */
+@Singleton
+class DirectProbe @Inject constructor(
+    private val engine: dagger.Lazy<DownloadEngineInterface>,
+    @ApplicationScope private val scope: CoroutineScope,
+    @IoDispatcher private val io: CoroutineDispatcher,
+) {
+    // shortcut: no TTL, LRU of 16; add a TTL if links that change type become a problem.
+    /** Access-ordered, so the least recently used probes are evicted first. */
+    private val entries = object : LinkedHashMap<String, Deferred<Result<DirectInfo?>>>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Deferred<Result<DirectInfo?>>>): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    /** Name and size when the link is a plain file; `null` when it is a page, failed, slowed down or proxied. */
+    suspend fun probe(url: String, settings: DownloadSettings, timeoutMillis: Long = TIMEOUT_MILLIS): DirectInfo? {
+        if (settings.useProxy) return null // the Rust engine has no proxy support; yt-dlp handles the link
+        val deferred = synchronized(entries) {
+            val key = url.trim()
+            entries[key]?.takeIf { isUsable(it) } ?: start(key).also { entries[key] = it }
+        }
+        return withTimeoutOrNull(timeoutMillis) { deferred.await() }?.getOrNull()
+    }
+
+    /** Running probes and finished successful ones can be shared; failures cannot, so they are retried. */
+    private fun isUsable(deferred: Deferred<Result<DirectInfo?>>): Boolean {
+        if (deferred.isCancelled) return false
+        if (deferred.isActive) return true
+        return deferred.getCompletedOrNull()?.isSuccess == true
+    }
+
+    private fun start(key: String): Deferred<Result<DirectInfo?>> = scope.async(io) {
+        runCatching { engine.get().probe(key) }
+            .map { p -> if (p.isDirectFile) DirectInfo(p.fileName, p.totalBytes?.toLong()) else null }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    companion object {
+        const val TIMEOUT_MILLIS = 5_000L
+        private const val MAX_ENTRIES = 16
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun <T> Deferred<T>.getCompletedOrNull(): T? = if (isCompleted && !isCancelled) getCompleted() else null
