@@ -151,7 +151,18 @@ fun DownloadScreen(
 
     when (val sheet = state.sheet) {
         Sheet.None -> Unit
-        Sheet.Configure -> Unit
+        Sheet.Configure -> ConfigureSheet(
+            settings = state.settings,
+            custom = state.appSettings.formatSelection,
+            onAudioChange = viewModel::setExtractAudio,
+            onPlaylistChange = viewModel::setDownloadPlaylist,
+            onSubtitleChange = viewModel::setDownloadSubtitle,
+            onThumbnailChange = viewModel::setCreateThumbnail,
+            onResolution = viewModel::setVideoResolution,
+            onAudioCodec = viewModel::setAudioCodec,
+            onConfirm = viewModel::onConfigureConfirmed,
+            onDismiss = viewModel::dismissSheet,
+        )
         is Sheet.Formats -> FormatSheet(
             sheet = sheet,
             onToggle = viewModel::onFormatToggled,
