@@ -3,6 +3,8 @@
     <string name="app_name">Whale</string>
     <string name="action_back">رجوع</string>
     <string name="action_queue">قائمة الانتظار</string>
+    <string name="clear_finished">مسح المنتهية</string>
+    <string name="queue_empty">لا توجد تنزيلات في قائمة الانتظار</string>
     <string name="screen_download_title">تنزيل</string>
     <string name="screen_downloads_title">التحميلات</string>
     <string name="screen_settings_title">الإعدادات</string>

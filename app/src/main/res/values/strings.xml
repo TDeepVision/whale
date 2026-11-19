@@ -3,6 +3,8 @@
     <string name="app_name">Whale</string>
     <string name="action_back">Back</string>
     <string name="action_queue">Queue</string>
+    <string name="clear_finished">Clear finished</string>
+    <string name="queue_empty">No downloads in the queue</string>
     <string name="screen_download_title">Download</string>
     <string name="screen_downloads_title">Downloads</string>
     <string name="screen_settings_title">Settings</string>

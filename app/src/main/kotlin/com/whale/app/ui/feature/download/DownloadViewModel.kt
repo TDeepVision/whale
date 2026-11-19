@@ -53,7 +53,6 @@ data class DownloadUiState(
     val isPreparing: Boolean = false,
     val settings: DownloadSettings = DownloadSettings(),
     val appSettings: AppSettings = AppSettings(),
-    val tasks: List<DownloadTask> = emptyList(),
     val currentTask: DownloadTask? = null,
     val activeCount: Int = 0,
 )
@@ -77,7 +76,6 @@ class DownloadViewModel @Inject constructor(
     val uiState: StateFlow<DownloadUiState> = combine(
         local, repository.downloadSettings, repository.appSettings, manager.tasks,
     ) { local, settings, app, tasks ->
-        val sorted = tasks.sortedByDescending { it.createdAtMillis }
         DownloadUiState(
             url = local.url,
             isFetching = local.isFetching,
@@ -88,7 +86,6 @@ class DownloadViewModel @Inject constructor(
             isPreparing = local.isPreparing,
             settings = settings,
             appSettings = app,
-            tasks = sorted,
             currentTask = currentTaskOf(tasks, local.dismissedAtMillis),
             activeCount = tasks.count { it.state.isActive },
         )
@@ -281,10 +278,6 @@ class DownloadViewModel @Inject constructor(
     // ---- task actions --------------------------------------------------------------------------
 
     fun cancel(taskId: String) = manager.cancel(taskId)
-    fun pause(taskId: String) = manager.pause(taskId)
-    fun retry(taskId: String) = manager.retry(taskId)
-    fun remove(taskId: String) = manager.remove(taskId)
-    fun clearFinished() = manager.clearFinished()
 
     private fun validate(url: String): InputError? = when {
         url.isEmpty() -> InputError.Empty
