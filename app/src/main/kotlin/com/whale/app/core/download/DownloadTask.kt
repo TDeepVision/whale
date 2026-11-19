@@ -11,6 +11,9 @@ sealed interface DownloadState {
     data object Queued : DownloadState
     data object FetchingInfo : DownloadState
     data class Running(val percent: Float, val line: String) : DownloadState
+
+    /** A direct-link download stopped by the user; its partial file is kept and Retry resumes it. */
+    data class Paused(val downloaded: Long, val total: Long?) : DownloadState
     data class Completed(val files: List<ExportedFile>) : DownloadState
 
     /** [message] is a short summary; [report] is the full error text for "copy error report". */
@@ -30,6 +33,8 @@ data class DownloadRequest(
     val infoJsonPath: String? = null,
     /** Shown as the task title until the real title is fetched (for example a playlist entry title). */
     val titleHint: String? = null,
+    /** Set when the link is a plain file handled by the Rust engine instead of yt-dlp. */
+    val direct: DirectInfo? = null,
 )
 
 data class DownloadTask(

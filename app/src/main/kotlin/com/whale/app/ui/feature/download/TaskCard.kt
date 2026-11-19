@@ -132,6 +132,13 @@ private fun StateLine(state: DownloadState) {
             }
             StatusText(ProgressText.format(state.line).isolateLtr())
         }
+        is DownloadState.Paused -> {
+            val total = state.total
+            if (total != null && total > 0) {
+                LinearProgressIndicator(progress = { (state.downloaded.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            }
+            StatusText(stringResource(R.string.state_paused))
+        }
         is DownloadState.Completed -> StatusText(stringResource(R.string.state_completed), MaterialTheme.colorScheme.primary)
         DownloadState.Canceled -> StatusText(stringResource(R.string.state_canceled))
         is DownloadState.Failed -> {
@@ -163,7 +170,7 @@ private fun Actions(
                 IconButton(onClick = { onCopyError(state.report) }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.task_copy_error)) }
                 IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, stringResource(R.string.task_remove)) }
             }
-            DownloadState.Canceled -> {
+            DownloadState.Canceled, is DownloadState.Paused -> {
                 IconButton(onClick = onRetry) { Icon(Icons.Rounded.Refresh, stringResource(R.string.task_retry)) }
                 IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, stringResource(R.string.task_remove)) }
             }

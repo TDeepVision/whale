@@ -67,7 +67,7 @@ class DownloadNotifications @Inject constructor(
             is DownloadState.Running -> manager.notify(id, runningNotification(task, state))
             is DownloadState.Completed -> manager.notify(id, completedNotification(task, state))
             is DownloadState.Failed -> manager.notify(id, failedNotification(task, state))
-            DownloadState.Canceled -> manager.cancel(id)
+            DownloadState.Canceled, is DownloadState.Paused -> manager.cancel(id)
         }
     }
 
