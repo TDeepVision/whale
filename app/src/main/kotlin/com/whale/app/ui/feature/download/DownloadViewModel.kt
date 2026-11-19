@@ -2,6 +2,7 @@ package com.whale.app.ui.feature.download
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.whale.app.core.download.DirectProbe
 import com.whale.app.core.download.DownloadManager
 import com.whale.app.core.download.DownloadRequest
 import com.whale.app.core.download.DownloadTask
@@ -63,6 +64,7 @@ class DownloadViewModel @Inject constructor(
     private val fetcher: MediaInfoFetcher,
     private val repository: SettingsRepository,
     private val network: NetworkMonitor,
+    private val probe: DirectProbe,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(LocalState())
@@ -110,7 +112,9 @@ class DownloadViewModel @Inject constructor(
             prefetched = trimmed to settings
             local.update { it.copy(isPreparing = true) }
             try {
-                fetcher.fetch(trimmed, settings)
+                // The yt-dlp lookup and the direct-file probe run at the same time; a plain file needs no lookup.
+                fetcher.prefetch(trimmed, settings)
+                if (probe.probe(trimmed, settings) != null) fetcher.cancel(trimmed, settings) else fetcher.fetch(trimmed, settings)
             } finally {
                 local.update { it.copy(isPreparing = false) }
             }
@@ -156,6 +160,15 @@ class DownloadViewModel @Inject constructor(
         fetchJob?.cancel()
         local.update { it.copy(isFetching = true, fetchError = null) }
         fetchJob = viewModelScope.launch {
+            fetcher.prefetch(url, settings)
+            val direct = probe.probe(url, settings)
+            if (direct != null) {
+                // A plain file has no formats to pick: download it right away.
+                fetcher.cancel(url, settings)
+                manager.enqueue(DownloadRequest(url, settings, direct = direct, titleHint = direct.fileName))
+                local.update { it.copy(isFetching = false, url = "") }
+                return@launch
+            }
             fetcher.fetch(url, settings)
                 .onSuccess { fetched ->
                     local.update { it.copy(isFetching = false, sheet = sheetFor(url, fetched)) }
