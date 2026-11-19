@@ -52,6 +52,8 @@
     <string name="state_paused">متوقف مؤقتًا</string>
     <string name="task_cancel">إلغاء التنزيل</string>
     <string name="task_retry">إعادة المحاولة</string>
+    <string name="task_pause">إيقاف التنزيل مؤقتًا</string>
+    <string name="task_resume">استئناف التنزيل</string>
     <string name="task_remove">إزالة</string>
     <string name="task_copy_error">نسخ تقرير الخطأ</string>
     <string name="format_suggested">المقترح</string>

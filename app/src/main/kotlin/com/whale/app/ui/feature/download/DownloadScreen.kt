@@ -210,6 +210,7 @@ private fun DownloadContent(
                 TaskCard(
                     task = task,
                     onCancel = { viewModel.cancel(task.id) },
+                    onPause = { viewModel.pause(task.id) },
                     onRetry = { viewModel.retry(task.id) },
                     onRemove = { viewModel.remove(task.id) },
                     onOpen = { onOpen(task) },
