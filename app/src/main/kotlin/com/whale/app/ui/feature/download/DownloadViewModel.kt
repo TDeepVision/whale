@@ -270,6 +270,7 @@ class DownloadViewModel @Inject constructor(
     // ---- task actions --------------------------------------------------------------------------
 
     fun cancel(taskId: String) = manager.cancel(taskId)
+    fun pause(taskId: String) = manager.pause(taskId)
     fun retry(taskId: String) = manager.retry(taskId)
     fun remove(taskId: String) = manager.remove(taskId)
     fun clearFinished() = manager.clearFinished()

@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +47,7 @@ import com.whale.app.ui.util.isolateLtr
 fun TaskCard(
     task: DownloadTask,
     onCancel: () -> Unit,
+    onPause: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     onOpen: () -> Unit,
@@ -87,7 +90,7 @@ fun TaskCard(
                 }
                 StateLine(state)
             }
-            Actions(state, onCancel, onRetry, onRemove, onCopyError)
+            Actions(state, isDirect = task.request.direct != null, onCancel, onPause, onRetry, onRemove, onCopyError)
         }
     }
 }
@@ -156,21 +159,33 @@ private fun StatusText(text: String, color: androidx.compose.ui.graphics.Color =
 @Composable
 private fun Actions(
     state: DownloadState,
+    isDirect: Boolean,
     onCancel: () -> Unit,
+    onPause: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     onCopyError: (String) -> Unit,
 ) {
     Column {
         when (state) {
-            is DownloadState.Queued, DownloadState.FetchingInfo, is DownloadState.Running ->
+            is DownloadState.Queued, DownloadState.FetchingInfo ->
                 IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, stringResource(R.string.task_cancel)) }
+            is DownloadState.Running -> {
+                if (isDirect) {
+                    IconButton(onClick = onPause) { Icon(Icons.Rounded.Pause, stringResource(R.string.task_pause)) }
+                }
+                IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, stringResource(R.string.task_cancel)) }
+            }
             is DownloadState.Failed -> {
                 IconButton(onClick = onRetry) { Icon(Icons.Rounded.Refresh, stringResource(R.string.task_retry)) }
                 IconButton(onClick = { onCopyError(state.report) }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.task_copy_error)) }
                 IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, stringResource(R.string.task_remove)) }
             }
-            DownloadState.Canceled, is DownloadState.Paused -> {
+            is DownloadState.Paused -> {
+                IconButton(onClick = onRetry) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.task_resume)) }
+                IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, stringResource(R.string.task_remove)) }
+            }
+            DownloadState.Canceled -> {
                 IconButton(onClick = onRetry) { Icon(Icons.Rounded.Refresh, stringResource(R.string.task_retry)) }
                 IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, stringResource(R.string.task_remove)) }
             }

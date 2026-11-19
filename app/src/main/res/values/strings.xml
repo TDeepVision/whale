@@ -48,6 +48,8 @@
     <string name="state_paused">Paused</string>
     <string name="task_cancel">Cancel download</string>
     <string name="task_retry">Retry</string>
+    <string name="task_pause">Pause download</string>
+    <string name="task_resume">Resume download</string>
     <string name="task_remove">Remove</string>
     <string name="task_copy_error">Copy error report</string>
     <string name="format_suggested">Suggested</string>
