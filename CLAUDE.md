@@ -14,6 +14,9 @@
 - Build `.\gradlew.bat assembleDebug` · tests `.\gradlew.bat test` · lint `.\gradlew.bat lint`. Run long builds in the background.
 - This PC has an Arabic regional locale. `gradle.properties` forces `-Duser.language.format=en` so Room/KSP do not emit Arabic-Indic digits (`١`) into generated Kotlin. Keep those JVM args. If generated code shows non-ASCII digits, run `.\gradlew.bat --stop` and delete `~\.gradle\caches\build-cache-1` (the build cache can hold the bad output).
 - JDK 21 and the Android SDK live under `%LOCALAPPDATA%` (`Programs\Java`, `Android\Sdk`). Set `JAVA_HOME` and `ANDROID_HOME` in a shell that was opened before they were created.
+- **Rust core** (`rust_core/`, design in `docs/rust-engine-design.md`): run `cargo test` there. Gradle builds it with `cargoNdkBuild` + `uniffiBindings`; needs cargo-ndk and NDK `30.0.16248370`.
+  - `sdkmanager` crashes on the Arabic locale: set `SDKMANAGER_OPTS=-Duser.language=en -Duser.country=US -Duser.language.format=en -Duser.country.format=US`.
+  - Generate UniFFI bindings from the host build (`target/debug/rust_core.dll`), never from the Android `.so`: release `strip = true` removes the UniFFI metadata.
 
 ## Accuracy & style
 - Never guess permission, lifecycle, or API-level behavior, or native offsets; verify with docs, code, or REA evidence. Never answer API or CVE questions from memory alone.

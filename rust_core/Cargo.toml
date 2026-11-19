@@ -1,0 +1,62 @@
+# Target path: whale/rust_core/Cargo.toml
+# Verified: `cargo check --all-targets` on rustc/cargo 1.100.0 with 0 warnings (2026-11-19).
+
+[package]
+name = "rust_core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+# cdylib: librust_core.so for Android. lib: lets `cargo test` and the bindgen bin link the crate.
+crate-type = ["cdylib", "lib"]
+
+# UniFFI bindgen lives in this crate (library mode). Only built with `--features bindgen`,
+# so cargo-ndk release builds never compile clap or the bindgen code.
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+# Proc-macro UniFFI (no .udl). Foreign traits: #[uniffi::export(foreign)].
+uniffi = "0.32"
+# Only the runtime parts we use; "full" bloats the .so.
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
+# CancellationToken for pause (works on stalled reads via select!).
+tokio-util = "0.7"
+# 0.12 line on purpose: `rustls-tls` = webpki-roots + ring, so no JNI init and no cmake.
+# 0.13's `rustls` needs rustls-platform-verifier (Android JNI init + AAR) and aws-lc-rs.
+# No `http2`: on HTTP/2 the pool multiplexes every chunk worker over ONE TCP connection per host,
+# which cancels the point of multi-connection downloads. Download managers stay on HTTP/1.1 on purpose.
+# No `stream` feature: Response::chunk() is enough. No `json`: nothing is JSON.
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+# Resume state. `bundled` compiles SQLite with the NDK clang through cargo-ndk.
+rusqlite = { version = "0.43", features = ["bundled"] }
+# Typed errors that map to uniffi::Error (Kotlin exceptions).
+thiserror = "2"
+# Content-Disposition filename*=UTF-8''… decoding. Already in reqwest's tree, so it adds no code size.
+percent-encoding = "2"
+# Removed from the draft: serde, serde_json, anyhow, futures-util, uuid (task ids come from Kotlin).
+
+[dev-dependencies]
+# In-test HTTP server on TcpListener (no mock-server crate).
+tokio = { version = "1.54", features = ["net"] }
+
+[lints.rust]
+# An old allow-by-default lint, not new in 1.100. It fires per target, so the bindgen bin
+# and any tests/*.rs file need `#![allow(unused_crate_dependencies)]`.
+unused_crate_dependencies = "warn"
+
+[profile.release]
+# opt-level 3 is already the release default. Keep panic = "unwind" (the default):
+# UniFFI turns Rust panics into Kotlin exceptions; "abort" would kill the app.
+lto = true
+codegen-units = 1
+# Removes the UniFFI metadata symbols too: generate Kotlin bindings from the host build
+# (target/debug/rust_core.dll), never from the Android .so.
+strip = true

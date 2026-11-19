@@ -1,0 +1,353 @@
+//! End-to-end tests through the public `DownloadEngine` API against a tiny in-process HTTP server.
+//! No network access, no mock-server crate.
+
+use super::*;
+use std::net::SocketAddr;
+use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh, empty directory per test.
+pub(crate) fn temp_dir(tag: &str) -> PathBuf {
+    let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("whale-rust-{tag}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Conf {
+    honor_ranges: bool,
+    /// Lies: answers 206 to the probe (`bytes=0-…`) but 200 to every other range.
+    ranges_only_from_zero: bool,
+    send_length: bool,
+    content_type: &'static str,
+    etag: Mutex<String>,
+    /// Closes the connection once after this many body bytes in total (0 = never).
+    drop_once_after: AtomicU64,
+    /// Sends headers, then never sends the body.
+    stall: AtomicBool,
+    piece_delay_ms: u64,
+}
+
+impl Default for Conf {
+    fn default() -> Self {
+        Self {
+            honor_ranges: true,
+            ranges_only_from_zero: false,
+            send_length: true,
+            content_type: "application/octet-stream",
+            etag: Mutex::new("\"v1\"".into()),
+            drop_once_after: AtomicU64::new(0),
+            stall: AtomicBool::new(false),
+            piece_delay_ms: 0,
+        }
+    }
+}
+
+struct Server {
+    addr: SocketAddr,
+    conf: Arc<Conf>,
+    /// Body bytes written to sockets so far.
+    served: Arc<AtomicU64>,
+}
+
+impl Server {
+    async fn start(body: Arc<Vec<u8>>, conf: Conf) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (conf, served) = (Arc::new(conf), Arc::new(AtomicU64::new(0)));
+        let (c, s) = (conf.clone(), served.clone());
+        tokio::spawn(async move {
+            loop {
+                let (sock, _) = listener.accept().await.unwrap();
+                tokio::spawn(serve(sock, body.clone(), c.clone(), s.clone()));
+            }
+        });
+        Self { addr, conf, served }
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/files/test%20file.bin", self.addr)
+    }
+}
+
+async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served: Arc<AtomicU64>) {
+    let mut head = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        match sock.read(&mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => head.extend_from_slice(&buf[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    let get = |name: &str| {
+        head.lines()
+            .find_map(|l| l.strip_prefix(name).and_then(|v| v.strip_prefix(':')).map(|v| v.trim().to_string()))
+    };
+    let len = body.len() as u64;
+    let etag = conf.etag.lock().unwrap().clone();
+    let range = get("range").and_then(|r| {
+        let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+        let a: u64 = a.parse().ok()?;
+        let b: u64 = if b.is_empty() { len - 1 } else { b.parse().ok()? };
+        Some((a, b.min(len - 1)))
+    });
+    let if_range_ok = get("if-range").is_none_or(|v| v == etag.to_ascii_lowercase());
+    let use_range = conf.honor_ranges
+        && if_range_ok
+        && range.is_some_and(|(a, _)| !conf.ranges_only_from_zero || a == 0);
+    let (status, start, end) = match range {
+        Some((a, b)) if use_range => ("206 Partial Content", a, b),
+        _ => ("200 OK", 0, len - 1),
+    };
+    let mut resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nETag: {etag}\r\nConnection: close\r\n",
+        conf.content_type
+    );
+    if conf.send_length {
+        resp += &format!("Content-Length: {}\r\n", end - start + 1);
+    }
+    if use_range {
+        resp += &format!("Content-Range: bytes {start}-{end}/{len}\r\n");
+    }
+    resp += "\r\n";
+    if sock.write_all(resp.as_bytes()).await.is_err() {
+        return;
+    }
+    if conf.stall.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        return;
+    }
+    let (mut pos, end) = (start as usize, end as usize + 1);
+    while pos < end {
+        let n = (end - pos).min(16 * 1024);
+        let limit = conf.drop_once_after.load(Ordering::SeqCst);
+        if limit > 0
+            && served.load(Ordering::SeqCst) + n as u64 >= limit
+            && conf.drop_once_after.compare_exchange(limit, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+        {
+            return; // drops the socket mid-body
+        }
+        if sock.write_all(&body[pos..pos + n]).await.is_err() {
+            return;
+        }
+        served.fetch_add(n as u64, Ordering::SeqCst);
+        pos += n;
+        if conf.piece_delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(conf.piece_delay_ms)).await;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Recorder {
+    calls: AtomicU64,
+}
+
+impl DownloadObserver for Recorder {
+    fn on_progress(&self, _: String, _: u64, _: Option<u64>, _: u64) -> Result<(), ObserverError> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+fn body(len: usize) -> Arc<Vec<u8>> {
+    Arc::new((0..len).map(|i| (i * 31 % 251) as u8).collect())
+}
+
+fn engine(dir: &Path) -> Arc<DownloadEngine> {
+    DownloadEngine::new(dir.join("state").to_string_lossy().into_owned(), "whale-test".into()).unwrap()
+}
+
+fn out_dir(dir: &Path) -> String {
+    dir.join("out").to_string_lossy().into_owned()
+}
+
+async fn download(
+    engine: &Arc<DownloadEngine>,
+    server: &Server,
+    dir: &Path,
+    connections: u8,
+    observer: Arc<Recorder>,
+) -> Result<DownloadOutcome, EngineError> {
+    engine.download("t1".into(), server.url(), out_dir(dir), "f.bin".into(), connections, observer).await
+}
+
+/// Starts a download in the background, pauses it after `after`, and returns the outcome.
+async fn download_then_pause(engine: &Arc<DownloadEngine>, server: &Server, dir: &Path, after: Duration) -> DownloadOutcome {
+    let (e, url, out) = (engine.clone(), server.url(), out_dir(dir));
+    let handle = tokio::spawn(async move {
+        e.download("t1".into(), url, out, "f.bin".into(), 4, Arc::new(Recorder::default())).await
+    });
+    tokio::time::sleep(after).await;
+    engine.pause("t1".into());
+    tokio::time::timeout(Duration::from_secs(2), handle).await.expect("pause took too long").unwrap().unwrap()
+}
+
+fn assert_file(dir: &Path, expected: &[u8]) {
+    let path = dir.join("out").join("f.bin");
+    assert!(std::fs::read(&path).unwrap() == expected, "content differs");
+    assert!(!dir.join("out").join("f.bin.part").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn multi_chunk_download_is_byte_identical() {
+    let dir = temp_dir("multi");
+    let data = body(3 * 1024 * 1024 + 123);
+    let server = Server::start(data.clone(), Conf::default()).await;
+    let engine = engine(&dir);
+    let observer = Arc::new(Recorder::default());
+    let outcome = download(&engine, &server, &dir, 4, observer.clone()).await.unwrap();
+    let DownloadOutcome::Completed { path } = outcome else { panic!("{outcome:?}") };
+    assert!(path.ends_with("f.bin"));
+    assert_file(&dir, &data);
+    assert!(observer.calls.load(Ordering::Relaxed) >= 1, "final progress is always reported");
+    assert!(engine.list_resumable().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_ignoring_ranges_never_completes_a_corrupt_file() {
+    let dir = temp_dir("lying");
+    let conf = Conf { ranges_only_from_zero: true, ..Conf::default() };
+    let server = Server::start(body(2 * 1024 * 1024), conf).await;
+    let err = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap_err();
+    assert!(matches!(err, EngineError::RangeNotHonored), "{err:?}");
+    assert!(!dir.join("out").join("f.bin").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_size_uses_one_connection() {
+    let dir = temp_dir("nolen");
+    let data = body(700_000);
+    let conf = Conf { honor_ranges: false, send_length: false, ..Conf::default() };
+    let server = Server::start(data.clone(), conf).await;
+    let outcome = download(&engine(&dir), &server, &dir, 8, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pause_survives_restart_and_resumes_only_missing_bytes() {
+    let dir = temp_dir("resume");
+    let data = body(4 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+
+    let first = engine(&dir);
+    assert_eq!(download_then_pause(&first, &server, &dir, Duration::from_millis(300)).await, DownloadOutcome::Paused);
+    drop(first); // simulates the app being killed
+
+    let second = engine(&dir);
+    let saved = second.list_resumable().unwrap();
+    assert_eq!(saved.len(), 1);
+    let done_before = saved[0].downloaded;
+    assert!(done_before > 0 && done_before < data.len() as u64, "{done_before}");
+
+    let served_before = server.served.load(Ordering::SeqCst);
+    let outcome = download(&second, &server, &dir, 4, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    let fetched = server.served.load(Ordering::SeqCst) - served_before;
+    assert_eq!(fetched, data.len() as u64 - done_before, "resume must fetch exactly the missing bytes");
+    assert!(second.list_resumable().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropped_connection_is_retried_from_its_offset() {
+    let dir = temp_dir("drop");
+    let data = body(2 * 1024 * 1024);
+    let conf = Conf { drop_once_after: AtomicU64::new(1_000_000), ..Conf::default() };
+    let server = Server::start(data.clone(), conf).await;
+    let outcome = download(&engine(&dir), &server, &dir, 2, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    assert_eq!(server.conf.drop_once_after.load(Ordering::SeqCst), 0, "the drop really happened");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changed_file_on_resume_is_detected_and_discard_forgets_it() {
+    let dir = temp_dir("etag");
+    let server = Server::start(body(4 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    assert_eq!(download_then_pause(&engine, &server, &dir, Duration::from_millis(200)).await, DownloadOutcome::Paused);
+
+    *server.conf.etag.lock().unwrap() = "\"v2\"".into();
+    let err = download(&engine, &server, &dir, 4, Arc::default()).await.unwrap_err();
+    assert!(matches!(err, EngineError::ResourceChanged), "{err:?}");
+
+    engine.discard("t1".into()).await.unwrap();
+    assert!(engine.list_resumable().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pause_works_on_a_stalled_connection() {
+    let dir = temp_dir("stall");
+    let server = Server::start(body(2 * 1024 * 1024), Conf::default()).await;
+    server.conf.stall.store(true, Ordering::SeqCst);
+    let engine = engine(&dir);
+    // download_then_pause fails the test if pausing takes longer than 2 s (read timeout is 30 s).
+    assert_eq!(download_then_pause(&engine, &server, &dir, Duration::from_millis(300)).await, DownloadOutcome::Paused);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn second_download_of_a_running_task_is_rejected() {
+    let dir = temp_dir("twice");
+    let server = Server::start(body(4 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    let (e, url, out) = (engine.clone(), server.url(), out_dir(&dir));
+    let first = tokio::spawn(async move { e.download("t1".into(), url, out, "f.bin".into(), 2, Arc::new(Recorder::default())).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let err = download(&engine, &server, &dir, 2, Arc::default()).await.unwrap_err();
+    assert!(matches!(err, EngineError::AlreadyRunning), "{err:?}");
+    engine.pause("t1".into());
+    assert_eq!(first.await.unwrap().unwrap(), DownloadOutcome::Paused);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn probe_classifies_links() {
+    let dir = temp_dir("probe");
+    let engine = engine(&dir);
+    for (content_type, direct) in [
+        ("video/mp4", true),
+        ("text/html; charset=utf-8", false),
+        ("application/vnd.apple.mpegurl", false),
+        ("application/dash+xml", false),
+    ] {
+        let server = Server::start(body(1000), Conf { content_type, ..Conf::default() }).await;
+        let probe = engine.probe(server.url()).await.unwrap();
+        assert_eq!(probe.is_direct_file, direct, "{content_type}");
+        assert_eq!(probe.total_bytes, Some(1000));
+        assert!(probe.supports_range);
+        assert_eq!(probe.file_name, "test file.bin");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_the_future_pauses_and_keeps_progress() {
+    let dir = temp_dir("dropfut");
+    let data = body(4 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    // What a cancelled Kotlin coroutine does: UniFFI drops the future mid-download.
+    let dropped = tokio::time::timeout(
+        Duration::from_millis(300),
+        download(&engine, &server, &dir, 4, Arc::default()),
+    )
+    .await;
+    assert!(dropped.is_err(), "download should still have been running");
+    // The spawned task winds down on its own and unregisters itself.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while lock(&engine.active).contains_key("t1") {
+        assert!(Instant::now() < deadline, "task never stopped after its future was dropped");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let saved = engine.list_resumable().unwrap();
+    assert!(saved.len() == 1 && saved[0].downloaded > 0, "{saved:?}");
+    let outcome = download(&engine, &server, &dir, 4, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+}

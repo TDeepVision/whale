@@ -1,0 +1,12 @@
+# Target path: whale/rust_core/.cargo/config.toml
+#
+# Supply-chain cooldown (stable in Cargo 1.100): the resolver ignores crate versions
+# published less than 3 days ago. Verified on cargo 1.100.0, whose lock step prints
+# "Locking … as of 3 days ago".
+# Format: "N seconds/minutes/hours/days/weeks/months". Abbreviations such as "3d" are rejected.
+# The draft's `[resolver] cooldown-days = 3` does not exist: Cargo ignores it with "unused config key".
+# Removed `protocol = "sparse"`: sparse has been the crates.io default since Cargo 1.70.
+# No Android linker settings here: cargo-ndk sets the NDK linker per target.
+
+[registry]
+global-min-publish-age = "3 days"
