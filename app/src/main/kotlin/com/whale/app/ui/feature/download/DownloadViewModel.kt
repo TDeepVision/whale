@@ -54,6 +54,8 @@ data class DownloadUiState(
     val settings: DownloadSettings = DownloadSettings(),
     val appSettings: AppSettings = AppSettings(),
     val tasks: List<DownloadTask> = emptyList(),
+    val currentTask: DownloadTask? = null,
+    val activeCount: Int = 0,
 )
 
 enum class InputError { Empty, NotAUrl }
@@ -75,6 +77,7 @@ class DownloadViewModel @Inject constructor(
     val uiState: StateFlow<DownloadUiState> = combine(
         local, repository.downloadSettings, repository.appSettings, manager.tasks,
     ) { local, settings, app, tasks ->
+        val sorted = tasks.sortedByDescending { it.createdAtMillis }
         DownloadUiState(
             url = local.url,
             isFetching = local.isFetching,
@@ -85,14 +88,22 @@ class DownloadViewModel @Inject constructor(
             isPreparing = local.isPreparing,
             settings = settings,
             appSettings = app,
-            tasks = tasks.sortedByDescending { it.createdAtMillis },
+            tasks = sorted,
+            currentTask = currentTaskOf(tasks, local.dismissedAtMillis),
+            activeCount = tasks.count { it.state.isActive },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DownloadUiState())
 
     // ---- URL form ------------------------------------------------------------------------------
 
     fun onUrlChange(url: String) {
-        local.update { it.copy(url = url, inputError = null) }
+        local.update { state ->
+            if (state.url != url) {
+                state.copy(url = url, inputError = null, dismissedAtMillis = System.currentTimeMillis())
+            } else {
+                state.copy(url = url, inputError = null)
+            }
+        }
         schedulePrefetch(url)
     }
 
@@ -289,6 +300,7 @@ class DownloadViewModel @Inject constructor(
         val fetchError: String? = null,
         val showMeteredPrompt: Boolean = false,
         val isPreparing: Boolean = false,
+        val dismissedAtMillis: Long = 0L,
     )
 
     companion object {
