@@ -16,6 +16,7 @@ class AndroidDownloadStorage @Inject constructor(
 
     private val externalFiles: File get() = context.getExternalFilesDir(null) ?: context.filesDir
     private val stagingRoot: File get() = File(externalFiles, "staging").ensureDir()
+    private val directRoot: File get() = File(externalFiles, "rust_dl")
     private fun taskTempDir(taskId: String): File = File(File(externalFiles, "tmp"), taskId).ensureDir()
     private val infoDir: File get() = File(context.cacheDir, "info-json").ensureDir()
     private val cookiesFile: File get() = File(context.filesDir, "cookies.txt")
@@ -49,6 +50,14 @@ class AndroidDownloadStorage @Inject constructor(
     }
 
     override fun stagingDir(taskId: String): File = File(stagingRoot, taskId).ensureDir()
+
+    override fun directDir(taskId: String): File = File(directRoot, taskId).ensureDir()
+
+    override fun deleteDirectDir(taskId: String) {
+        File(directRoot, taskId).deleteRecursively()
+    }
+
+    override fun usableBytes(dir: File): Long = dir.usableSpace
 
     override fun cleanupAll() {
         stagingRoot.deleteRecursively()
