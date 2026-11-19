@@ -13,3 +13,10 @@
 -dontwarn javax.lang.model.element.Modifier
 
 # kotlinx.serialization is covered by the plugin's consumer rules; Room, Hilt, Coil and OkHttp ship their own.
+
+# Rust core: UniFFI's generated bindings (com.whale.rust) call the native library through JNA, which
+# finds classes, fields and callbacks by reflection, so R8 must keep both packages whole.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.whale.rust.** { *; }
+-dontwarn java.awt.**
