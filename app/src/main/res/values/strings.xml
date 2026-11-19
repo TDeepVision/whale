@@ -31,15 +31,9 @@
     <string name="action_clear">Clear</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_download">Download</string>
-    <string name="fetching_info">Fetching info…</string>
+    <string name="downloading_indicator">Downloading…</string>
     <string name="error_url_empty">Paste a link first</string>
     <string name="error_url_invalid">This does not look like a link</string>
-    <string name="chip_audio">Audio only</string>
-    <string name="chip_playlist">Playlist</string>
-    <string name="chip_subtitles">Subtitles</string>
-    <string name="chip_thumbnail">Thumbnail</string>
-    <string name="recent_tasks">Recent</string>
-    <string name="clear_finished">Clear finished</string>
     <string name="state_queued">Waiting…</string>
     <string name="state_fetching">Fetching info…</string>
     <string name="state_completed">Completed</string>
@@ -202,7 +196,6 @@
     <string name="sb_interaction">Reminder to like or subscribe</string>
     <string name="sb_music_offtopic">Non-music section</string>
     <string name="sb_hook">Hook or greeting</string>
-    <string name="preparing_link">Preparing the link…</string>
     <string name="setting_prepare">Prepare links automatically</string>
     <string name="setting_prepare_hint">Look the link up as soon as you paste it, so formats appear instantly</string>
     <plurals name="selection_count">

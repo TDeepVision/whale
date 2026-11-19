@@ -35,15 +35,9 @@
     <string name="action_clear">مسح</string>
     <string name="action_cancel">إلغاء</string>
     <string name="action_download">تنزيل</string>
-    <string name="fetching_info">جارٍ جلب المعلومات…</string>
+    <string name="downloading_indicator">جارٍ التنزيل…</string>
     <string name="error_url_empty">الصق رابطاً أولاً</string>
     <string name="error_url_invalid">لا يبدو هذا رابطاً صحيحاً</string>
-    <string name="chip_audio">صوت فقط</string>
-    <string name="chip_playlist">قائمة تشغيل</string>
-    <string name="chip_subtitles">ترجمة</string>
-    <string name="chip_thumbnail">الصورة المصغرة</string>
-    <string name="recent_tasks">الأخيرة</string>
-    <string name="clear_finished">مسح المنتهية</string>
     <string name="state_queued">في الانتظار…</string>
     <string name="state_fetching">جارٍ جلب المعلومات…</string>
     <string name="state_completed">اكتمل</string>
@@ -206,7 +200,6 @@
     <string name="sb_interaction">تذكير بالإعجاب أو الاشتراك</string>
     <string name="sb_music_offtopic">جزء غير موسيقي</string>
     <string name="sb_hook">الافتتاحية الجاذبة أو التحية</string>
-    <string name="preparing_link">جارٍ تجهيز الرابط…</string>
     <string name="setting_prepare">تجهيز الروابط تلقائياً</string>
     <string name="setting_prepare_hint">يبدأ البحث عن الفيديو فور لصق الرابط، فتظهر الصيغ فوراً عند الضغط على تنزيل</string>
     <plurals name="selection_count">

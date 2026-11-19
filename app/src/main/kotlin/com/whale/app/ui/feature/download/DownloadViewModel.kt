@@ -99,9 +99,9 @@ class DownloadViewModel @Inject constructor(
     fun onUrlChange(url: String) {
         local.update { state ->
             if (state.url != url) {
-                state.copy(url = url, inputError = null, dismissedAtMillis = System.currentTimeMillis())
+                state.copy(url = url, inputError = null, fetchError = null, dismissedAtMillis = System.currentTimeMillis())
             } else {
-                state.copy(url = url, inputError = null)
+                state.copy(url = url, inputError = null, fetchError = null)
             }
         }
         schedulePrefetch(url)
