@@ -36,7 +36,12 @@ import javax.inject.Inject
 sealed interface Sheet {
     data object None : Sheet
     /** An empty [selection] means the suggested formats: yt-dlp picks them from the user preferences. */
-    data class Formats(val info: VideoInfo, val jsonPath: String, val selection: FormatSelection) : Sheet
+    data class Formats(
+        val info: VideoInfo,
+        val jsonPath: String,
+        val selection: FormatSelection,
+        val subtitles: Set<String> = emptySet(),
+    ) : Sheet
 
     /** [selected] holds 1-based playlist positions, matching yt-dlp's `--playlist-items`. */
     data class Playlist(val url: String, val info: PlaylistInfo, val selected: Set<Int>) : Sheet
@@ -247,6 +252,12 @@ class DownloadViewModel @Inject constructor(
         state.copy(sheet = sheet.copy(selection = FormatSelection()))
     }
 
+    fun onSubtitleToggled(code: String) = local.update { state ->
+        val sheet = state.sheet as? Sheet.Formats ?: return@update state
+        val next = if (code in sheet.subtitles) sheet.subtitles - code else sheet.subtitles + code
+        state.copy(sheet = sheet.copy(subtitles = next))
+    }
+
     fun onFormatsConfirmed() {
         val sheet = local.value.sheet as? Sheet.Formats ?: return
         viewModelScope.launch {
@@ -254,7 +265,10 @@ class DownloadViewModel @Inject constructor(
             val selection = sheet.selection
             val request = DownloadRequest(
                 url = UrlInput.normalize(local.value.url),
-                settings = settings.copy(extractAudio = settings.extractAudio || selection.isAudioOnly),
+                settings = withSubtitles(
+                    settings.copy(extractAudio = settings.extractAudio || selection.isAudioOnly),
+                    sheet.subtitles,
+                ),
                 options = DownloadRequestOptions(
                     formatId = selection.formatIdString,
                     mergeAudioStreams = selection.mergeAudioStreams,

@@ -51,6 +51,11 @@
     <string name="format_combined">Video with audio</string>
     <string name="format_video_only">Video only</string>
     <string name="format_audio">Audio only</string>
+    <string name="format_subtitles">Subtitle languages</string>
+    <string name="show_all">Show all</string>
+    <string name="show_all_items">Show all %d items</string>
+    <string name="action_close">Close</string>
+    <string name="action_download_it">Download</string>
     <string name="playlist_title">Select videos</string>
     <string name="playlist_selected_count">%1$d of %2$d selected</string>
     <string name="playlist_select_all">Select all</string>

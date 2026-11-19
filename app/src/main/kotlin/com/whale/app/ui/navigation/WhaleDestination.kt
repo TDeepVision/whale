@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 data object DownloadRoute
 
 @Serializable
+data object FormatRoute
+
+@Serializable
 data object QueueRoute
 
 @Serializable

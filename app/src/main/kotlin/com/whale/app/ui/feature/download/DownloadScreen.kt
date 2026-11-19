@@ -95,6 +95,7 @@ fun DownloadScreen(
     onOpenSettings: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenFormats: () -> Unit = {},
     viewModel: DownloadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,6 +108,11 @@ fun DownloadScreen(
             viewModel.onUrlChange(sharedUrl)
             onSharedUrlConsumed()
         }
+    }
+
+    // The format page is its own destination, so it owns the sheet once it appears.
+    LaunchedEffect(state.sheet is Sheet.Formats) {
+        if (state.sheet is Sheet.Formats) onOpenFormats()
     }
 
     // Android 13+ needs a runtime permission for notifications; ask once, then continue regardless.
@@ -163,13 +169,7 @@ fun DownloadScreen(
             onConfirm = viewModel::onConfigureConfirmed,
             onDismiss = viewModel::dismissSheet,
         )
-        is Sheet.Formats -> FormatSheet(
-            sheet = sheet,
-            onToggle = viewModel::onFormatToggled,
-            onSuggested = viewModel::onSuggestedSelected,
-            onConfirm = viewModel::onFormatsConfirmed,
-            onDismiss = viewModel::dismissSheet,
-        )
+        is Sheet.Formats -> Unit
         is Sheet.Playlist -> PlaylistSheet(
             sheet = sheet,
             onToggle = viewModel::onPlaylistItemToggled,

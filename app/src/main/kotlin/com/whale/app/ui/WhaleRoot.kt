@@ -5,18 +5,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.whale.app.ui.feature.download.DownloadScreen
+import com.whale.app.ui.feature.download.FormatPage
 import com.whale.app.ui.feature.downloads.DownloadsScreen
 import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsScreen
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
+import com.whale.app.ui.navigation.FormatRoute
 import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsRoute
 import com.whale.app.ui.theme.motion.animatedComposable
@@ -43,7 +47,14 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                     onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
                     onOpenQueue = { navController.navigate(QueueRoute) { launchSingleTop = true } },
                     onOpenDownloads = { navController.navigate(DownloadsRoute) { launchSingleTop = true } },
+                    onOpenFormats = { navController.navigate(FormatRoute) { launchSingleTop = true } },
                 )
+            }
+            animatedComposable<FormatRoute>(direction) { entry ->
+                // The page edits the same download as Home, so it uses Home's ViewModel.
+                val home = remember(entry) { navController.getBackStackEntry<DownloadRoute>() }
+                // Pops only this page, even mid-transition, so a quick close never leaves it open and empty.
+                FormatPage(viewModel = hiltViewModel(home), onClose = { navController.popBackStack<FormatRoute>(inclusive = true) })
             }
             animatedComposable<QueueRoute>(direction) { QueueScreen(onNavigateBack = back) }
             animatedComposable<DownloadsRoute>(direction) { DownloadsScreen(onNavigateBack = back) }
