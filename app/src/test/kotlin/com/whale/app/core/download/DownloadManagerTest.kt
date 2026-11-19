@@ -15,6 +15,7 @@ import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.domain.model.YtDlpChannel
 import com.whale.rust.DownloadOutcome
 import com.whale.rust.EngineException
+import com.whale.rust.ResumableTask
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -78,6 +79,7 @@ class DownloadManagerTest {
         var archive: String? = null
         val cleaned = mutableListOf<String>()
         val deletedDirect = mutableListOf<String>()
+        var directIds = emptySet<String>()
         var usable = Long.MAX_VALUE
         override fun environment(taskId: String, av1HardwareDecoding: Boolean) = DownloadEnvironment(
             stagingDir = "/stage/$taskId", tempDir = "/tmp/$taskId", cacheDir = "/cache", cookiesFile = "/c", archiveFile = "/a",
@@ -88,6 +90,7 @@ class DownloadManagerTest {
         override fun stagingDir(taskId: String) = File("/stage/$taskId")
         override fun directDir(taskId: String) = File("/direct/$taskId")
         override fun deleteDirectDir(taskId: String) { deletedDirect += taskId }
+        override fun directDirIds() = directIds
         override fun usableBytes(dir: File) = usable
         override fun cleanup(taskId: String) { cleaned += taskId }
         override fun cleanupAll() { cleaned += "*" }
@@ -126,9 +129,10 @@ class DownloadManagerTest {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val fetcher = MediaInfoFetcher(client, storage, device, scope, dispatcher)
         val engine = FakeEngine()
+        var engineLoads = 0
         val probe = DirectProbe(dagger.Lazy { engine }, scope, dispatcher)
         val manager = DownloadManager(
-            client, fetcher, storage, exporter, history, device, probe, dagger.Lazy { engine }, scope, dispatcher,
+            client, fetcher, storage, exporter, history, device, probe, dagger.Lazy { engineLoads++; engine }, scope, dispatcher,
         )
         fun state(id: String) = manager.tasks.value.first { it.id == id }.state
     }
@@ -622,6 +626,67 @@ class DownloadManagerTest {
 
         assertTrue(f.state(id) is DownloadState.Completed)
         assertTrue(f.history.rows.isEmpty())
+    }
+
+    @Test
+    fun `paused direct downloads come back after a restart`() = runTest {
+        val f = Fixture(this)
+        f.storage.directIds = setOf("t1")
+        f.engine.resumable = Result.success(listOf(ResumableTask("t1", "https://e.com/f.zip", "/direct/t1/f.zip", 50uL, 100uL)))
+
+        f.manager.restorePaused(DownloadSettings())
+
+        val task = f.manager.tasks.value.single()
+        assertEquals("t1", task.id)
+        assertEquals("f.zip", task.title)
+        assertEquals(DownloadState.Paused(50, 100), task.state)
+        assertEquals(DirectInfo("f.zip", 100), task.request.direct)
+
+        f.manager.retry("t1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("t1"), f.engine.downloads)
+        assertEquals(0, f.engine.probeCount)
+    }
+
+    @Test
+    fun `leftover folders and folderless saved state are cleaned up`() = runTest {
+        val f = Fixture(this)
+        f.storage.directIds = setOf("t1", "orphan")
+        f.engine.resumable = Result.success(
+            listOf(
+                ResumableTask("t1", "https://e.com/f.zip", "/direct/t1/f.zip", 50uL, 100uL),
+                ResumableTask("gone", "https://e.com/g.zip", "/direct/gone/g.zip", 1uL, 2uL),
+            ),
+        )
+
+        f.manager.restorePaused(DownloadSettings())
+        advanceUntilIdle()
+
+        assertEquals(listOf("orphan"), f.storage.deletedDirect)
+        assertEquals(listOf("gone"), f.engine.discarded)
+        assertEquals(listOf("t1"), f.manager.tasks.value.map { it.id })
+    }
+
+    @Test
+    fun `no direct folders means the engine is never loaded`() = runTest {
+        val f = Fixture(this)
+
+        f.manager.restorePaused(DownloadSettings())
+
+        assertEquals(0, f.engineLoads)
+        assertTrue(f.manager.tasks.value.isEmpty())
+    }
+
+    @Test
+    fun `an engine error during restore restores nothing`() = runTest {
+        val f = Fixture(this)
+        f.storage.directIds = setOf("t1")
+        f.engine.resumable = Result.failure(EngineException.Database("x"))
+
+        f.manager.restorePaused(DownloadSettings())
+
+        assertTrue(f.manager.tasks.value.isEmpty())
     }
 
     @Test

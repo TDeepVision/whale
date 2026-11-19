@@ -57,6 +57,9 @@ class AndroidDownloadStorage @Inject constructor(
         File(directRoot, taskId).deleteRecursively()
     }
 
+    override fun directDirIds(): Set<String> =
+        directRoot.listFiles { f -> f.isDirectory }?.map { it.name }?.toSet().orEmpty()
+
     override fun usableBytes(dir: File): Long = dir.usableSpace
 
     override fun cleanupAll() {
