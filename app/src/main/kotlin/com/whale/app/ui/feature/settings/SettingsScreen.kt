@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -40,10 +44,9 @@ import com.whale.app.domain.model.SubtitleConversion
 import com.whale.app.domain.model.VideoCodecPreference
 import com.whale.app.domain.model.VideoResolutionPreference
 import com.whale.app.domain.model.YtDlpChannel
-import com.whale.app.ui.components.PillBarClearance
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
     val a = state.app
@@ -60,8 +63,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 24.dp, bottom = PillBarClearance),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 16.dp),
     ) {
+        item { IconButton(onClick = onNavigateBack, modifier = Modifier.padding(horizontal = 8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) } }
         item { Text(stringResource(R.string.screen_settings_title), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(horizontal = 20.dp)) }
 
         // ---- general ----

@@ -57,13 +57,15 @@ import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
 import com.whale.app.core.download.summarizeError
 import com.whale.app.core.files.FileOpener
-import com.whale.app.ui.components.PillBarClearance
 import kotlinx.coroutines.launch
 
 @Composable
 fun DownloadScreen(
     sharedUrl: String? = null,
     onSharedUrlConsumed: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenQueue: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     viewModel: DownloadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,7 +100,7 @@ fun DownloadScreen(
         if (needsPermission && state.url.isNotBlank()) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.onDownloadClicked()
     }
 
-    val bottomPadding = PillBarClearance
+    val bottomPadding = 16.dp
     DownloadContent(
         state = state,
         snackbar = snackbar,

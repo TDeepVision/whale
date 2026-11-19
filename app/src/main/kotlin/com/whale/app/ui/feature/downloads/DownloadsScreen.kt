@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -82,7 +84,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,14 +116,12 @@ import com.whale.app.R
 import com.whale.app.core.download.ExportedFile
 import com.whale.app.core.files.FileOpener
 import com.whale.app.data.db.DownloadedVideoEntity
-import com.whale.app.ui.components.LocalBottomBarHidden
-import com.whale.app.ui.components.PillBarClearance
 import com.whale.app.ui.util.byContentDirection
 import com.whale.app.ui.util.rememberSizeFormatter
 import kotlinx.coroutines.launch
 
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -137,10 +136,6 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
 
     LaunchedEffect(Unit) { viewModel.refreshFiles() }
 
-    // The selection bar takes the place of the floating navigation bar while items are selected.
-    val bottomBarHidden = LocalBottomBarHidden.current
-    LaunchedEffect(selecting) { bottomBarHidden.value = selecting }
-    DisposableEffect(Unit) { onDispose { bottomBarHidden.value = false } }
     // Back first leaves selection, then closes the search field.
     BackHandler(enabled = selecting) { viewModel.clearSelection() }
     BackHandler(enabled = !selecting && state.searchOpen) { viewModel.closeSearch() }
@@ -160,10 +155,11 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = PillBarClearance),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
         ) {
             item {
                 TopBar(
+                    onNavigateBack = onNavigateBack,
                     searchOpen = state.searchOpen,
                     query = state.filters.query,
                     onQueryChange = viewModel::onQueryChange,
@@ -219,7 +215,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
             }
         }
 
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = PillBarClearance))
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp))
 
         AnimatedVisibility(
             visible = selecting,
@@ -287,6 +283,7 @@ private fun HapticFeedback.performToggle(on: Boolean) =
 /** Search and overflow actions; the search icon turns the bar into a search field with a clear button. */
 @Composable
 private fun TopBar(
+    onNavigateBack: () -> Unit,
     searchOpen: Boolean,
     query: String,
     onQueryChange: (String) -> Unit,
@@ -322,6 +319,8 @@ private fun TopBar(
     } else {
         var menuOpen by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
+            Spacer(Modifier.weight(1f))
             IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.action_search)) }
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.action_more)) }
