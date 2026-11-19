@@ -55,6 +55,11 @@
     <string name="format_combined">فيديو مع صوت</string>
     <string name="format_video_only">فيديو فقط</string>
     <string name="format_audio">صوت فقط</string>
+    <string name="format_subtitles">لغات الترجمة</string>
+    <string name="show_all">عرض الكل</string>
+    <string name="show_all_items">عرض كل %d العناصر</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_download_it">نزّله</string>
     <string name="playlist_title">اختر المقاطع</string>
     <string name="playlist_selected_count">تم اختيار %1$d من %2$d</string>
     <string name="playlist_select_all">تحديد الكل</string>
