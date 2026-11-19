@@ -1,0 +1,117 @@
+package com.whale.app.domain.model
+
+import com.whale.app.core.ytdlp.model.Format
+import com.whale.app.core.ytdlp.model.RequestedDownload
+import com.whale.app.core.ytdlp.model.VideoInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FormatSelectionTest {
+    private val combined = Format(formatId = "22", vcodec = "avc1", acodec = "mp4a", height = 720.0)
+    private val videoOnly = Format(formatId = "137", vcodec = "avc1", acodec = "none", height = 1080.0)
+    private val videoOnly2 = Format(formatId = "248", vcodec = "vp9", acodec = "none", height = 1080.0)
+    private val audio1 = Format(formatId = "140", vcodec = "none", acodec = "mp4a", abr = 129.0)
+    private val audio2 = Format(formatId = "251", vcodec = "none", acodec = "opus", abr = 135.0)
+
+    @Test
+    fun `video only plus audio builds a merged selector with video first`() {
+        val s = FormatSelection().toggle(audio1).toggle(videoOnly)
+
+        assertEquals("137+140", s.formatIdString)
+        assertFalse(s.mergeAudioStreams)
+        assertFalse(s.isAudioOnly)
+    }
+
+    @Test
+    fun `picking a combined format replaces everything`() {
+        val s = FormatSelection().toggle(videoOnly).toggle(audio1).toggle(combined)
+
+        assertEquals("22", s.formatIdString)
+    }
+
+    @Test
+    fun `picking video only keeps audio but replaces another video`() {
+        val s = FormatSelection().toggle(videoOnly).toggle(audio1).toggle(videoOnly2)
+
+        assertEquals("248+140", s.formatIdString)
+    }
+
+    @Test
+    fun `picking audio drops a combined selection`() {
+        val s = FormatSelection().toggle(combined).toggle(audio1)
+
+        assertEquals("140", s.formatIdString)
+        assertTrue(s.isAudioOnly)
+    }
+
+    @Test
+    fun `several audio streams request multistream merging`() {
+        val s = FormatSelection().toggle(audio1).toggle(audio2)
+
+        assertTrue(s.mergeAudioStreams)
+        assertEquals("140+251", s.formatIdString)
+    }
+
+    @Test
+    fun `toggling twice removes the format`() {
+        val s = FormatSelection().toggle(audio1).toggle(audio1)
+
+        assertTrue(s.isEmpty)
+        assertEquals("", s.formatIdString)
+    }
+
+    @Test
+    fun `size is the sum of known sizes`() {
+        val s = FormatSelection().toggle(videoOnly.copy(fileSize = 10.0)).toggle(audio1.copy(fileSizeApprox = 5.0))
+
+        assertEquals(15.0, s.approxSizeBytes!!, 0.0)
+        assertEquals(null, FormatSelection().toggle(audio1).approxSizeBytes)
+    }
+
+    @Test
+    fun `suggested uses requested formats, then the single requested download`() {
+        val merged = VideoInfo(requestedFormats = listOf(videoOnly, audio1))
+        assertEquals("137+140", FormatSelection.suggested(merged).formatIdString)
+
+        val single = VideoInfo(requestedDownloads = listOf(RequestedDownload(formatId = "22", vcodec = "avc1", acodec = "mp4a")))
+        assertEquals("22", FormatSelection.suggested(single).formatIdString)
+
+        assertTrue(FormatSelection.suggested(VideoInfo()).isEmpty)
+    }
+
+    @Test
+    fun `groups skip storyboards and sort by quality`() {
+        val storyboard = Format(formatId = "sb0", ext = "mhtml", vcodec = "none", acodec = "none")
+        val info = VideoInfo(formats = listOf(storyboard, audio1, audio2, videoOnly, combined, Format(formatId = null)))
+
+        val groups = FormatGroups.of(info)
+
+        assertEquals(listOf("22"), groups.combined.map { it.formatId })
+        assertEquals(listOf("137"), groups.videoOnly.map { it.formatId })
+        assertEquals(listOf("251", "140"), groups.audioOnly.map { it.formatId })
+    }
+
+    @Test
+    fun `formats that only report extensions are classified correctly`() {
+        // YouTube HLS audio: codecs unknown, but the extensions say there is no video.
+        val hlsAudio = Format(formatId = "234", acodec = null, vcodec = null, audioExt = "mp4", videoExt = "none")
+        // yt-dlp sets audio_ext = "none" on muxed streams, so that alone must not hide the audio.
+        val muxed = Format(formatId = "18", acodec = "mp4a.40.2", vcodec = "avc1", audioExt = "none", videoExt = "mp4")
+        val unknown = Format(formatId = "mp4", ext = "mp4")
+
+        assertTrue(hlsAudio.isAudioOnly)
+        assertFalse(hlsAudio.isCombined)
+        assertTrue(muxed.isCombined)
+        assertTrue(unknown.isCombined)
+        assertTrue(FormatSelection().toggle(hlsAudio).isAudioOnly)
+    }
+    @Test
+    fun `entries with neither video nor audio are not downloadable`() {
+        assertFalse(Format(formatId = "sb0", vcodec = "none", acodec = "none").isDownloadable)
+        assertFalse(Format(formatId = "sb1", audioExt = "none", videoExt = "none").isDownloadable)
+        assertTrue(Format(formatId = "ok").isDownloadable)
+    }
+}
+

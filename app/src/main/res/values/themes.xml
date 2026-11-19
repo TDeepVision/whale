@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Whale" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/whale_surface</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+
+    <style name="Theme.Whale.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/whale_surface</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Whale</item>
+    </style>
+</resources>
+
+

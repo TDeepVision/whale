@@ -1,0 +1,76 @@
+package com.whale.app.data.storage
+
+import android.content.Context
+import com.whale.app.core.download.DownloadStorage
+import com.whale.app.core.ytdlp.DownloadEnvironment
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.security.MessageDigest
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class AndroidDownloadStorage @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : DownloadStorage {
+
+    private val externalFiles: File get() = context.getExternalFilesDir(null) ?: context.filesDir
+    private val stagingRoot: File get() = File(externalFiles, "staging").ensureDir()
+    private fun taskTempDir(taskId: String): File = File(File(externalFiles, "tmp"), taskId).ensureDir()
+    private val infoDir: File get() = File(context.cacheDir, "info-json").ensureDir()
+    private val cookiesFile: File get() = File(context.filesDir, "cookies.txt")
+    private val archiveFile: File get() = File(context.filesDir, "download_archive.txt")
+
+    override fun environment(taskId: String, av1HardwareDecoding: Boolean) = DownloadEnvironment(
+        stagingDir = stagingDir(taskId).absolutePath,
+        tempDir = taskTempDir(taskId).absolutePath,
+        cacheDir = File(context.cacheDir, "ytdlp").ensureDir().absolutePath,
+        cookiesFile = cookiesFile.absolutePath,
+        archiveFile = archiveFile.absolutePath,
+        configFile = configFile(taskId).absolutePath,
+        av1HardwareDecoding = av1HardwareDecoding,
+    )
+
+    override fun readArchive(): String? = archiveFile.takeIf { it.isFile }?.readText()
+
+    override fun writeConfigFile(taskId: String, content: String) {
+        configFile(taskId).writeText(content)
+    }
+
+    override fun saveInfoJson(key: String, json: String): String {
+        val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(infoDir, "$name.json")
+        file.writeText(json)
+        return file.absolutePath
+    }
+
+    override fun deleteInfoJson(path: String) {
+        File(path).takeIf { it.parentFile == infoDir }?.delete()
+    }
+
+    override fun stagingDir(taskId: String): File = File(stagingRoot, taskId).ensureDir()
+
+    override fun cleanupAll() {
+        stagingRoot.deleteRecursively()
+        File(externalFiles, "tmp").deleteRecursively()
+        File(context.cacheDir, "info-json").deleteRecursively()
+        context.cacheDir.listFiles { f -> f.name.startsWith("config_") }?.forEach { it.delete() }
+    }
+
+    override fun cleanup(taskId: String) {
+        File(stagingRoot, taskId).deleteRecursively()
+        taskTempDir(taskId).deleteRecursively()
+        configFile(taskId).delete()
+    }
+
+    private fun configFile(taskId: String) = File(context.cacheDir, "config_$taskId.conf")
+
+    private fun File.ensureDir(): File = also { it.mkdirs() }
+}
+
+
+
+
+
+
+

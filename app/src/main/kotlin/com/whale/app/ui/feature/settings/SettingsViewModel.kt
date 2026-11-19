@@ -1,0 +1,87 @@
+package com.whale.app.ui.feature.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.whale.app.core.ytdlp.YtDlpClient
+import com.whale.app.core.ytdlp.YtDlpUpdateResult
+import com.whale.app.core.ytdlp.YtDlpUpdater
+import com.whale.app.data.settings.SettingsRepository
+import com.whale.app.domain.model.AppSettings
+import com.whale.app.domain.model.DownloadSettings
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+sealed interface UpdateStatus {
+    data object Idle : UpdateStatus
+    data object Running : UpdateStatus
+    data class Updated(val version: String?) : UpdateStatus
+    data object UpToDate : UpdateStatus
+    data class Failed(val message: String) : UpdateStatus
+}
+
+data class SettingsUiState(
+    val download: DownloadSettings = DownloadSettings(),
+    val app: AppSettings = AppSettings(),
+    val ytDlpVersion: String? = null,
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val repository: SettingsRepository,
+    private val client: YtDlpClient,
+    private val updater: YtDlpUpdater,
+) : ViewModel() {
+
+    private val extra = MutableStateFlow(ExtraState())
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        repository.downloadSettings, repository.appSettings, extra,
+    ) { download, app, extra ->
+        SettingsUiState(download, app, extra.version, extra.status)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState())
+
+    init {
+        viewModelScope.launch {
+            client.initialize().onSuccess { extra.update { it.copy(version = client.version()) } }
+        }
+    }
+
+    fun updateDownload(transform: (DownloadSettings) -> DownloadSettings) {
+        viewModelScope.launch { repository.updateDownloadSettings(transform) }
+    }
+
+    fun updateApp(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { repository.updateAppSettings(transform) }
+    }
+
+    fun updateYtDlp() {
+        if (extra.value.status == UpdateStatus.Running) return
+        extra.update { it.copy(status = UpdateStatus.Running) }
+        viewModelScope.launch {
+            val status = updater.updateNow().fold(
+                onSuccess = { result ->
+                    when (result) {
+                        is YtDlpUpdateResult.Updated -> UpdateStatus.Updated(result.version)
+                        YtDlpUpdateResult.AlreadyUpToDate -> UpdateStatus.UpToDate
+                    }
+                },
+                onFailure = { UpdateStatus.Failed(it.message.orEmpty().lineSequence().firstOrNull { l -> l.isNotBlank() }.orEmpty()) },
+            )
+            extra.update { it.copy(status = status, version = client.version() ?: it.version) }
+        }
+    }
+
+    private data class ExtraState(val version: String? = null, val status: UpdateStatus = UpdateStatus.Idle)
+
+    private companion object {
+        const val STOP_TIMEOUT_MILLIS = 5_000L
+    }
+}
