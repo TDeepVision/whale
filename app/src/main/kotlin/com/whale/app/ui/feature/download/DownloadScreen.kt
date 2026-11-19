@@ -151,6 +151,7 @@ fun DownloadScreen(
 
     when (val sheet = state.sheet) {
         Sheet.None -> Unit
+        Sheet.Configure -> Unit
         is Sheet.Formats -> FormatSheet(
             sheet = sheet,
             onToggle = viewModel::onFormatToggled,

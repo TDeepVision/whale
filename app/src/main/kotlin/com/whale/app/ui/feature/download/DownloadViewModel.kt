@@ -14,10 +14,12 @@ import com.whale.app.core.ytdlp.model.PlaylistInfo
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.domain.model.AppSettings
+import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.domain.model.FormatSelection
 import com.whale.app.domain.model.UrlInput
+import com.whale.app.domain.model.VideoResolutionPreference
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,6 +40,9 @@ sealed interface Sheet {
 
     /** [selected] holds 1-based playlist positions, matching yt-dlp's `--playlist-items`. */
     data class Playlist(val url: String, val info: PlaylistInfo, val selected: Set<Int>) : Sheet
+
+    /** The "configure before download" sheet. */
+    data object Configure : Sheet
 }
 
 data class DownloadUiState(
@@ -130,6 +135,7 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun onDownloadClicked() {
+        if (local.value.isFetching) return
         val url = UrlInput.normalize(local.value.url)
         val error = validate(url)
         if (error != null) {
@@ -156,7 +162,21 @@ class DownloadViewModel @Inject constructor(
 
     private suspend fun startDownload(url: String, settings: DownloadSettings) {
         val app = repository.currentAppSettings()
-        if (app.formatSelection || settings.downloadPlaylist) fetchThenShow(url, settings) else enqueueQuick(url, settings)
+        local.update { it.copy(isFetching = true, fetchError = null) }
+        val direct = probe.probe(url, settings)
+        when (downloadPath(direct != null, app.configureBeforeDownload, app.formatSelection, settings.downloadPlaylist)) {
+            DownloadPath.Direct -> direct?.let { file ->
+                fetcher.cancel(url, settings)
+                manager.enqueue(DownloadRequest(url, settings, direct = file, titleHint = file.fileName))
+                local.update { it.copy(isFetching = false, url = "") }
+            }
+            DownloadPath.Configure -> local.update { it.copy(isFetching = false, sheet = Sheet.Configure) }
+            DownloadPath.Quick -> {
+                local.update { it.copy(isFetching = false) }
+                enqueueQuick(url, settings)
+            }
+            DownloadPath.Lookup -> fetchThenShow(url, settings)
+        }
     }
 
     private fun enqueueQuick(url: String, settings: DownloadSettings) {
@@ -198,6 +218,22 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun clearFetchError() = local.update { it.copy(fetchError = null) }
+
+    // ---- configure sheet ----
+
+    /** Starts the download from the configure sheet; [custom] is remembered as the default choice. */
+    fun onConfigureConfirmed(custom: Boolean) {
+        local.update { it.copy(sheet = Sheet.None) }
+        viewModelScope.launch {
+            repository.updateAppSettings { it.copy(formatSelection = custom) }
+            val url = UrlInput.normalize(local.value.url)
+            val settings = repository.currentDownloadSettings()
+            when (downloadPath(isDirect = false, configureFirst = false, custom = custom, playlist = settings.downloadPlaylist)) {
+                DownloadPath.Lookup -> fetchThenShow(url, settings)
+                else -> enqueueQuick(url, settings)
+            }
+        }
+    }
 
     // ---- format sheet --------------------------------------------------------------------------
 
@@ -270,6 +306,8 @@ class DownloadViewModel @Inject constructor(
     fun setDownloadPlaylist(value: Boolean) = update { it.copy(downloadPlaylist = value) }
     fun setDownloadSubtitle(value: Boolean) = update { it.copy(downloadSubtitle = value) }
     fun setCreateThumbnail(value: Boolean) = update { it.copy(createThumbnail = value) }
+    fun setVideoResolution(value: VideoResolutionPreference) = update { it.copy(videoResolution = value) }
+    fun setAudioCodec(value: AudioCodecPreference) = update { it.copy(audioCodec = value) }
 
     private fun update(transform: (DownloadSettings) -> DownloadSettings) {
         viewModelScope.launch { repository.updateDownloadSettings(transform) }
