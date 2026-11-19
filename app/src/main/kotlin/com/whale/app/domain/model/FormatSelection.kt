@@ -1,0 +1,67 @@
+package com.whale.app.domain.model
+
+import com.whale.app.core.ytdlp.model.Format
+import com.whale.app.core.ytdlp.model.VideoInfo
+
+/**
+ * The streams the user picked on the format page. Picking keeps the selection valid: at most one
+ * video (or combined) stream, optionally with one or more audio streams.
+ */
+data class FormatSelection(val selected: List<Format> = emptyList()) {
+
+    fun toggle(format: Format): FormatSelection {
+        if (selected.any { it.formatId == format.formatId }) {
+            return FormatSelection(selected.filterNot { it.formatId == format.formatId })
+        }
+        val next = when {
+            format.isCombined -> listOf(format)
+            format.isVideoOnly -> selected.filter { it.isAudioOnly } + format
+            else -> selected.filterNot { it.isCombined } + format
+        }
+        return FormatSelection(next)
+    }
+
+    fun contains(format: Format): Boolean = selected.any { it.formatId == format.formatId }
+
+    val isEmpty: Boolean get() = selected.isEmpty()
+
+    /** yt-dlp format selector: video first, then audio, joined with "+". */
+    val formatIdString: String
+        get() = selected.sortedBy { it.isAudioOnly }.joinToString("+") { it.formatId.orEmpty() }
+
+    val mergeAudioStreams: Boolean get() = selected.count { it.isAudioOnly } > 1
+
+    val isAudioOnly: Boolean get() = selected.isNotEmpty() && selected.all { it.isAudioOnly }
+
+    val approxSizeBytes: Double? get() = selected.mapNotNull { it.sizeBytes }.takeIf { it.isNotEmpty() }?.sum()
+
+    companion object {
+        /** The formats yt-dlp would pick by default for [info]. */
+        fun suggested(info: VideoInfo): FormatSelection {
+            val formats = info.requestedFormats?.takeIf { it.isNotEmpty() }
+                ?: info.requestedDownloads?.firstOrNull()?.let { download ->
+                    download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download.toFormat())
+                }
+                ?: emptyList()
+            return FormatSelection(formats)
+        }
+    }
+}
+
+/** The formats of [info] grouped for display. Storyboards and similar entries are left out. */
+data class FormatGroups(
+    val combined: List<Format>,
+    val videoOnly: List<Format>,
+    val audioOnly: List<Format>,
+) {
+    companion object {
+        fun of(info: VideoInfo): FormatGroups {
+            val usable = info.formats.orEmpty().filter { it.isDownloadable }
+            return FormatGroups(
+                combined = usable.filter { it.isCombined }.sortedByDescending { it.height ?: 0.0 },
+                videoOnly = usable.filter { it.isVideoOnly }.sortedByDescending { it.height ?: 0.0 },
+                audioOnly = usable.filter { it.isAudioOnly }.sortedByDescending { it.abr ?: it.tbr ?: 0.0 },
+            )
+        }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="device.xml" />
+    <exclude domain="file" path="ytdlp/" />
+    <exclude domain="no_backup" />
+</full-backup-content>

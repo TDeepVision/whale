@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only: lets adb time yt-dlp command variants on a real device. -->
+        <receiver
+            android:name="com.whale.app.debug.BenchReceiver"
+            android:exported="true" />
+        <receiver
+            android:name="com.whale.app.debug.FramesReceiver"
+            android:exported="true" />
+    </application>
+</manifest>
+

@@ -1,0 +1,23 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.hprof
+.kotlin/
+
+# Reverse-engineering workspace (never commit targets or output)
+/re/targets/*
+!/re/targets/README.md
+/re/out/
+
+# Seal reference copy (GPL-3.0, kept locally for study only)
+/reference/

@@ -1,0 +1,48 @@
+package com.whale.app.core.download
+
+import com.whale.app.core.ytdlp.DownloadEnvironment
+import com.whale.app.domain.model.DownloadSettings
+import java.io.File
+
+/** A finished file the user can open. [location] is a `content://` URI or an absolute path. */
+data class ExportedFile(
+    val displayName: String,
+    val location: String,
+    val mimeType: String,
+    /** True for the main media file; false for side files such as thumbnails and subtitles. */
+    val isMedia: Boolean,
+)
+
+/** Where downloads are staged and which helper files they use. */
+interface DownloadStorage {
+    fun environment(taskId: String, av1HardwareDecoding: Boolean): DownloadEnvironment
+
+    /** Current content of the download archive, or null if it does not exist. */
+    fun readArchive(): String?
+
+    fun writeConfigFile(taskId: String, content: String)
+
+    /** Saves a lookup result so a later download can start from it. Returns the file path. */
+    fun saveInfoJson(key: String, json: String): String
+
+    fun deleteInfoJson(path: String)
+
+    fun stagingDir(taskId: String): File
+
+    /** Deletes every staging, temp and helper file. Used at app start, when no task can be running. */
+    fun cleanupAll()
+
+    /** Deletes the staging directory and any per-task helper files. */
+    fun cleanup(taskId: String)
+}
+
+/** Moves finished files from the staging directory to their final, user-visible location. */
+interface OutputExporter {
+    suspend fun export(
+        stagingDir: File,
+        isAudio: Boolean,
+        settings: DownloadSettings,
+    ): Result<List<ExportedFile>>
+}
+
+
