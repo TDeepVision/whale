@@ -212,7 +212,7 @@ class DownloadManager @Inject constructor(
         author = info?.author.orEmpty(),
         thumbnailUrl = info?.thumbnail?.replace("http://", "https://"),
         durationSeconds = info?.duration?.roundToInt(),
-        sizeBytes = info?.approxSizeBytes,
+        sizeBytes = info?.approxSizeBytes ?: request.direct?.totalBytes?.toDouble(),
         state = DownloadState.Queued,
         createdAtMillis = System.currentTimeMillis(),
     )

@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -344,6 +345,16 @@ class DownloadManagerTest {
 
         val state = f.state(id) as DownloadState.Failed
         assertEquals("time limit", state.message)
+    }
+
+    @Test
+    fun `paused is not active and a direct request carries its size`() = runTest {
+        assertFalse(DownloadState.Paused(50, 100).isActive)
+        val f = Fixture(this)
+
+        val id = f.manager.enqueue(request().copy(direct = DirectInfo("f.zip", 100)))
+
+        assertEquals(100.0, f.manager.tasks.value.first { it.id == id }.sizeBytes)
     }
 
     @Test

@@ -49,6 +49,7 @@
     <string name="state_fetching">جارٍ جلب المعلومات…</string>
     <string name="state_completed">اكتمل</string>
     <string name="state_canceled">أُلغي</string>
+    <string name="state_paused">متوقف مؤقتًا</string>
     <string name="task_cancel">إلغاء التنزيل</string>
     <string name="task_retry">إعادة المحاولة</string>
     <string name="task_remove">إزالة</string>
