@@ -10,12 +10,18 @@ import com.whale.app.data.db.DownloadHistoryDao
 import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.di.ApplicationScope
 import com.whale.app.di.IoDispatcher
+import com.whale.app.ui.util.formatBytes
+import com.whale.rust.DownloadEngineInterface
+import com.whale.rust.DownloadObserver
+import com.whale.rust.DownloadOutcome
+import com.whale.rust.EngineException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -45,6 +53,8 @@ class DownloadManager @Inject constructor(
     private val exporter: OutputExporter,
     private val history: DownloadHistoryDao,
     private val device: DeviceCapabilities,
+    private val probe: DirectProbe,
+    private val engine: dagger.Lazy<DownloadEngineInterface>,
     @ApplicationScope private val scope: CoroutineScope,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
@@ -58,6 +68,7 @@ class DownloadManager @Inject constructor(
     val hasActiveTasks: Flow<Boolean> = tasks.map { list -> list.any { it.state.isActive } }.distinctUntilChanged()
 
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val discardOnCancel: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val slots = Semaphore(MAX_PARALLEL_DOWNLOADS)
 
     /** Adds a task and starts it as soon as a slot is free. Returns the new task id. */
@@ -70,7 +81,31 @@ class DownloadManager @Inject constructor(
     }
 
     fun cancel(taskId: String) {
-        jobs[taskId]?.cancel()
+        val task = _tasks.value.firstOrNull { it.id == taskId }
+        val job = jobs[taskId]
+        if (task?.request?.direct != null) {
+            if (job == null) {
+                discardLater(taskId) { setState(taskId, DownloadState.Canceled) }
+                return
+            }
+            discardOnCancel += taskId
+        }
+        job?.cancel()
+    }
+
+    /** Pauses a running direct-link download; it then shows as [DownloadState.Paused]. No-op for anything else. */
+    fun pause(taskId: String) {
+        val task = _tasks.value.firstOrNull { it.id == taskId } ?: return
+        if (task.request.direct != null && task.state is DownloadState.Running) engine.get().pause(taskId)
+    }
+
+    /** Discards the engine state and the direct folder in the background, then runs [after]. */
+    private fun discardLater(taskId: String, after: () -> Unit = {}) {
+        scope.launch(io) {
+            runCatching { engine.get().discard(taskId) }
+            storage.deleteDirectDir(taskId)
+            after()
+        }
     }
 
     /** Re-runs a failed or canceled task with its original request. */
@@ -83,12 +118,19 @@ class DownloadManager @Inject constructor(
 
     /** Cancels the task if needed and removes it from the list. */
     fun remove(taskId: String) {
-        jobs.remove(taskId)?.cancel()
+        val task = _tasks.value.firstOrNull { it.id == taskId }
+        val job = jobs.remove(taskId)
+        if (task?.request?.direct != null) {
+            if (job != null) discardOnCancel += taskId else discardLater(taskId)
+        }
+        job?.cancel()
         _tasks.update { list -> list.filterNot { it.id == taskId } }
     }
 
     fun clearFinished() {
-        _tasks.update { list -> list.filter { it.state.isActive } }
+        val dropped = _tasks.value.filterNot { it.state.isActive || it.state is DownloadState.Paused }
+        dropped.filter { it.request.direct != null }.forEach { discardLater(it.id) }
+        _tasks.update { list -> list.filter { it.state.isActive || it.state is DownloadState.Paused } }
     }
 
     /** Marks running tasks as failed, used when Android stops the foreground service. */
@@ -107,6 +149,10 @@ class DownloadManager @Inject constructor(
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {
                     storage.cleanup(taskId)
+                    if (discardOnCancel.remove(taskId)) {
+                        runCatching { engine.get().discard(taskId) }
+                        storage.deleteDirectDir(taskId)
+                    }
                     // A task removed or interrupted meanwhile keeps its own state.
                     if (_tasks.value.firstOrNull { it.id == taskId }?.state?.isActive == true) {
                         setState(taskId, DownloadState.Canceled)
@@ -122,8 +168,15 @@ class DownloadManager @Inject constructor(
 
     private suspend fun runTask(taskId: String) {
         val request = _tasks.value.firstOrNull { it.id == taskId }?.request ?: return
-        val taskStart = PerfLog.now()
         val settings = request.settings
+        if (request.direct == null && request.info == null && request.options.playlistItem == 0) {
+            setState(taskId, DownloadState.FetchingInfo)
+            probe.probe(request.url, settings)?.let { markDirect(taskId, it) }
+        }
+        val direct = _tasks.value.firstOrNull { it.id == taskId }?.request?.direct
+        if (direct != null) return runDirect(taskId, request, direct)
+
+        val taskStart = PerfLog.now()
         val env = storage.environment(taskId, device.av1HardwareDecoding)
 
         var infoJsonPath = request.infoJsonPath
@@ -180,6 +233,89 @@ class DownloadManager @Inject constructor(
         setState(taskId, DownloadState.Completed(files))
     }
 
+    private fun markDirect(taskId: String, direct: DirectInfo) = _tasks.update { list ->
+        list.map {
+            if (it.id != taskId) it else it.copy(
+                request = it.request.copy(direct = direct),
+                title = it.request.titleHint ?: direct.fileName,
+                sizeBytes = direct.totalBytes?.toDouble() ?: it.sizeBytes,
+            )
+        }
+    }
+
+    /** Downloads a plain file through the Rust engine, then exports its folder like a normal download. */
+    private suspend fun runDirect(taskId: String, request: DownloadRequest, direct: DirectInfo) {
+        val settings = request.settings
+        val dir = storage.directDir(taskId)
+        val total = direct.totalBytes
+        // The exporter copies the file before deleting it, so a fresh download needs twice its size.
+        if (dir.list().isNullOrEmpty() && total != null && storage.usableBytes(dir) < 2 * total) {
+            return fail(taskId, FailureKind.Storage, IOException("Not enough free space: need ${formatBytes((2 * total).toDouble())}"))
+        }
+
+        setState(taskId, DownloadState.Running(0f, ""))
+        var lastDownloaded = 0L
+        var lastTotal: Long? = total
+        val observer = object : DownloadObserver {
+            override fun onProgress(taskId: String, downloaded: ULong, total: ULong?, speedBps: ULong) {
+                lastDownloaded = downloaded.toLong()
+                lastTotal = total?.toLong() ?: lastTotal
+                setState(taskId, DownloadState.Running(percentOf(lastDownloaded, total?.toLong()), directLine(lastDownloaded, total?.toLong(), speedBps.toLong())))
+            }
+        }
+
+        val connections = settings.concurrentFragments.coerceIn(1, 16).toUByte()
+        val outcome = run {
+            var retried = false
+            while (true) {
+                try {
+                    return@run engine.get().download(taskId, request.url, dir.path, direct.fileName, connections, observer)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: EngineException.ResourceChanged) {
+                    if (retried) return fail(taskId, FailureKind.Generic, directError(e))
+                    retried = true
+                    // The file changed on the server: forget the old parts and start from zero. Rust re-creates the folder.
+                    runCatching { engine.get().discard(taskId) }
+                    storage.deleteDirectDir(taskId)
+                } catch (e: EngineException.AlreadyRunning) {
+                    if (retried) return fail(taskId, FailureKind.Generic, directError(e))
+                    retried = true
+                    delay(ALREADY_RUNNING_WAIT_MILLIS) // the previous run of this task is still stopping
+                } catch (e: Throwable) {
+                    // Not only EngineException: a Rust panic arrives as a UniFFI internal exception and must not crash the app.
+                    return fail(taskId, FailureKind.Generic, directError(e))
+                }
+            }
+        }
+
+        if (outcome is DownloadOutcome.Paused) {
+            setState(taskId, DownloadState.Paused(lastDownloaded, lastTotal))
+            return
+        }
+        val files = exporter.export(dir, isAudio = false, settings).getOrElse { return fail(taskId, FailureKind.Storage, it) }
+        if (!settings.privateMode) recordDirectHistory(request, files)
+        storage.deleteDirectDir(taskId)
+        setState(taskId, DownloadState.Completed(files))
+    }
+
+    private suspend fun recordDirectHistory(request: DownloadRequest, files: List<ExportedFile>) {
+        val author = runCatching { URI(request.url).host }.getOrNull().orEmpty()
+        val rows = files.map { file ->
+            DownloadedVideoEntity(
+                title = file.displayName,
+                author = author,
+                url = request.url,
+                thumbnailUrl = "",
+                filePath = file.location,
+                extractor = "Direct",
+            )
+        }
+        history.insertAll(rows)
+    }
+
+    private fun directError(e: Throwable) = IOException("${e::class.simpleName}: ${e.message}", e)
+
     private suspend fun recordHistory(info: VideoInfo, request: DownloadRequest, files: List<ExportedFile>) {
         val title = request.options.newTitle.ifEmpty { info.title }
         val rows = files.filter { it.isMedia }.map { file ->
@@ -235,8 +371,18 @@ class DownloadManager @Inject constructor(
 
     companion object {
         const val MAX_PARALLEL_DOWNLOADS = 2
+        const val ALREADY_RUNNING_WAIT_MILLIS = 1_000L
         private const val PROGRESS_INTERVAL_MILLIS = 250L
         private val EXPIRED_LINK_MARKERS = listOf("http error 403", "http error 410", "forbidden", "expired")
+
+        private fun percentOf(downloaded: Long, total: Long?): Float =
+            if (total != null && total > 0) downloaded * 100f / total else 0f
+
+        /** "50 B / 100 B • 10 B/s": the size pair when [total] is known, the speed while it moves. */
+        private fun directLine(downloaded: Long, total: Long?, speed: Long): String = listOfNotNull(
+            formatBytes(downloaded.toDouble()) + if (total != null && total > 0) " / " + formatBytes(total.toDouble()) else "",
+            if (speed > 0) formatBytes(speed.toDouble()) + "/s" else null,
+        ).joinToString(" • ")
 
         /** Stream links in saved info expire after some hours and then answer 403 or 410. */
         internal fun looksLikeExpiredLink(error: Throwable?): Boolean {

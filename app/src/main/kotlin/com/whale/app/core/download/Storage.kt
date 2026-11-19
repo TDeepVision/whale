@@ -29,6 +29,15 @@ interface DownloadStorage {
 
     fun stagingDir(taskId: String): File
 
+    /** Folder for a direct-link download: `rust_dl/<taskId>`, created if missing. Never deleted by [cleanup] or [cleanupAll]. */
+    fun directDir(taskId: String): File
+
+    /** Deletes the folder of a direct-link download; no error if it is missing. */
+    fun deleteDirectDir(taskId: String)
+
+    /** Free bytes on the volume holding [dir]. */
+    fun usableBytes(dir: File): Long
+
     /** Deletes every staging, temp and helper file. Used at app start, when no task can be running. */
     fun cleanupAll()
 

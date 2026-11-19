@@ -13,8 +13,11 @@ import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.domain.model.YtDlpChannel
+import com.whale.rust.DownloadOutcome
+import com.whale.rust.EngineException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -74,6 +77,8 @@ class DownloadManagerTest {
     private class FakeStorage : DownloadStorage {
         var archive: String? = null
         val cleaned = mutableListOf<String>()
+        val deletedDirect = mutableListOf<String>()
+        var usable = Long.MAX_VALUE
         override fun environment(taskId: String, av1HardwareDecoding: Boolean) = DownloadEnvironment(
             stagingDir = "/stage/$taskId", tempDir = "/tmp/$taskId", cacheDir = "/cache", cookiesFile = "/c", archiveFile = "/a",
             configFile = "/cfg", av1HardwareDecoding = av1HardwareDecoding,
@@ -81,6 +86,9 @@ class DownloadManagerTest {
         override fun readArchive() = archive
         override fun writeConfigFile(taskId: String, content: String) = Unit
         override fun stagingDir(taskId: String) = File("/stage/$taskId")
+        override fun directDir(taskId: String) = File("/direct/$taskId")
+        override fun deleteDirectDir(taskId: String) { deletedDirect += taskId }
+        override fun usableBytes(dir: File) = usable
         override fun cleanup(taskId: String) { cleaned += taskId }
         override fun cleanupAll() { cleaned += "*" }
         override fun saveInfoJson(key: String, json: String) = "/info/${key.hashCode()}.json"
@@ -90,7 +98,11 @@ class DownloadManagerTest {
     private class FakeExporter : OutputExporter {
         var result: Result<List<ExportedFile>> =
             Result.success(listOf(ExportedFile("Hello.mp4", "content://media/1", "video/mp4", true)))
-        override suspend fun export(stagingDir: File, isAudio: Boolean, settings: DownloadSettings) = result
+        val dirs = mutableListOf<File>()
+        override suspend fun export(stagingDir: File, isAudio: Boolean, settings: DownloadSettings): Result<List<ExportedFile>> {
+            dirs += stagingDir
+            return result
+        }
     }
 
     private class FakeHistory : DownloadHistoryDao {
@@ -113,8 +125,16 @@ class DownloadManagerTest {
         private val device = object : DeviceCapabilities { override val av1HardwareDecoding = false }
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val fetcher = MediaInfoFetcher(client, storage, device, scope, dispatcher)
-        val manager = DownloadManager(client, fetcher, storage, exporter, history, device, scope, dispatcher)
+        val engine = FakeEngine()
+        val probe = DirectProbe(dagger.Lazy { engine }, scope, dispatcher)
+        val manager = DownloadManager(
+            client, fetcher, storage, exporter, history, device, probe, dagger.Lazy { engine }, scope, dispatcher,
+        )
         fun state(id: String) = manager.tasks.value.first { it.id == id }.state
+    }
+
+    private fun Fixture.directLink(name: String = "file.zip", total: ULong? = 100uL): Fixture = apply {
+        engine.probeResult = Result.success(engine.direct(name, total))
     }
 
     private fun request(info: VideoInfo? = null, settings: DownloadSettings = DownloadSettings()) =
@@ -355,6 +375,253 @@ class DownloadManagerTest {
         val id = f.manager.enqueue(request().copy(direct = DirectInfo("f.zip", 100)))
 
         assertEquals(100.0, f.manager.tasks.value.first { it.id == id }.sizeBytes)
+    }
+
+    // ---- direct links through the Rust engine --------------------------------------------------
+
+    @Test
+    fun `a direct link downloads through the engine, exports its folder and records a Direct history row`() = runTest {
+        val f = Fixture(this).directLink()
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertTrue(f.client.downloads.isEmpty())
+        assertEquals(listOf(id), f.engine.downloads)
+        assertEquals(listOf(File("/direct/$id")), f.exporter.dirs)
+        val row = f.history.rows.single()
+        assertEquals("Direct", row.extractor)
+        assertEquals("e.com", row.author)
+        assertEquals("Hello.mp4", row.title)
+        assertEquals(listOf(id), f.storage.deletedDirect)
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals("file.zip", f.manager.tasks.value.single().title)
+    }
+
+    @Test
+    fun `a failed or non-direct probe falls back to yt-dlp`() = runTest {
+        val failed = Fixture(this).apply {
+            client.infoResult = Result.success(video)
+            engine.probeResult = Result.failure(EngineException.Network("x"))
+        }
+        val first = failed.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertEquals(1, failed.client.downloads.size)
+        assertTrue(failed.engine.downloads.isEmpty())
+        assertTrue(failed.state(first) is DownloadState.Completed)
+
+        val plain = Fixture(this).apply { client.infoResult = Result.success(video) }
+        val second = plain.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertEquals(1, plain.client.downloads.size)
+        assertTrue(plain.engine.downloads.isEmpty())
+        assertTrue(plain.state(second) is DownloadState.Completed)
+    }
+
+    @Test
+    fun `pre-fetched info and playlist items skip the probe`() = runTest {
+        val f = Fixture(this).apply { client.infoResult = Result.success(video) }
+        f.directLink()
+
+        f.manager.enqueue(request(info = video))
+        f.manager.enqueue(request().copy(options = DownloadRequestOptions(playlistItem = 2)))
+        advanceUntilIdle()
+
+        assertEquals(0, f.engine.probeCount)
+        assertTrue(f.engine.downloads.isEmpty())
+    }
+
+    @Test
+    fun `engine progress shows size and speed`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { id, observer ->
+            observer.onProgress(id, 50uL, 100uL, 10uL)
+            f.engine.pauseSignal.await()
+            DownloadOutcome.Paused
+        }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        val running = f.state(id) as DownloadState.Running
+        assertEquals(50f, running.percent, 0.001f)
+        assertTrue(running.line.contains(" / "))
+        assertTrue(running.line.endsWith("/s"))
+
+        f.manager.pause(id)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `pause stops the download as Paused and retry resumes the same task`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { id, observer ->
+            observer.onProgress(id, 50uL, 100uL, 10uL)
+            f.engine.pauseSignal.await()
+            DownloadOutcome.Paused
+        }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+        assertTrue(f.state(id) is DownloadState.Running)
+
+        f.manager.pause(id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(id), f.engine.paused)
+        assertEquals(DownloadState.Paused(50, 100), f.state(id))
+
+        f.manager.retry(id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(id, id), f.engine.downloads)
+        assertEquals(1, f.engine.probeCount)
+    }
+
+    @Test
+    fun `cancel discards the saved state before showing Canceled`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ -> awaitCancellation() }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+        assertTrue(f.state(id) is DownloadState.Running)
+
+        f.manager.cancel(id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(id), f.engine.discarded)
+        assertEquals(listOf(id), f.storage.deletedDirect)
+        assertEquals(DownloadState.Canceled, f.state(id))
+    }
+
+    @Test
+    fun `interruptAll keeps the partial direct download`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ -> awaitCancellation() }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+        f.manager.interruptAll("time limit")
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Failed)
+        assertTrue(f.engine.discarded.isEmpty())
+        assertTrue(f.storage.deletedDirect.isEmpty())
+    }
+
+    @Test
+    fun `cancel and remove of a paused direct task discard it`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ -> DownloadOutcome.Paused }
+
+        val a = f.manager.enqueue(request())
+        val b = f.manager.enqueue(request())
+        advanceUntilIdle()
+        assertTrue(f.state(a) is DownloadState.Paused)
+        assertTrue(f.state(b) is DownloadState.Paused)
+
+        f.manager.cancel(a)
+        f.manager.remove(b)
+        advanceUntilIdle()
+
+        assertEquals(DownloadState.Canceled, f.state(a))
+        assertTrue(f.manager.tasks.value.none { it.id == b })
+        assertTrue(f.engine.discarded.containsAll(listOf(a, b)))
+        assertTrue(f.storage.deletedDirect.containsAll(listOf(a, b)))
+    }
+
+    @Test
+    fun `a changed file restarts once from zero`() = runTest {
+        var calls = 0
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ ->
+            if (++calls == 1) throw EngineException.ResourceChanged() else DownloadOutcome.Completed("/direct/x/file.zip")
+        }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertEquals(listOf(id), f.engine.discarded)
+        assertEquals(2, f.engine.downloads.size)
+        assertTrue(f.state(id) is DownloadState.Completed)
+
+        val always = Fixture(this).directLink()
+        always.engine.downloadBlock = { _, _ -> throw EngineException.ResourceChanged() }
+        val other = always.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertTrue(always.state(other) is DownloadState.Failed)
+        assertEquals(2, always.engine.downloads.size)
+    }
+
+    @Test
+    fun `AlreadyRunning is retried once after a short wait`() = runTest {
+        var calls = 0
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ ->
+            if (++calls == 1) throw EngineException.AlreadyRunning() else DownloadOutcome.Completed("/direct/x/file.zip")
+        }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertEquals(2, f.engine.downloads.size)
+        assertTrue(f.state(id) is DownloadState.Completed)
+    }
+
+    @Test
+    fun `too little free space fails with Storage before downloading`() = runTest {
+        val f = Fixture(this).directLink(total = 100uL)
+        f.storage.usable = 199
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        val state = f.state(id) as DownloadState.Failed
+        assertEquals(FailureKind.Storage, state.kind)
+        assertTrue(f.engine.downloads.isEmpty())
+
+        val roomy = Fixture(this).directLink(total = 100uL)
+        roomy.storage.usable = 200
+        val other = roomy.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertTrue(roomy.state(other) is DownloadState.Completed)
+    }
+
+    @Test
+    fun `an engine error fails the task and keeps its folder`() = runTest {
+        val f = Fixture(this).directLink()
+        f.engine.downloadBlock = { _, _ -> throw EngineException.Http(404u) }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+
+        val state = f.state(id) as DownloadState.Failed
+        assertEquals(FailureKind.Generic, state.kind)
+        assertTrue(state.report.contains("404"))
+        assertTrue(f.storage.deletedDirect.isEmpty())
+
+        val crashing = Fixture(this).directLink()
+        crashing.engine.downloadBlock = { _, _ -> throw RuntimeException("panic") }
+        val other = crashing.manager.enqueue(request())
+        advanceUntilIdle()
+
+        assertEquals(FailureKind.Generic, (crashing.state(other) as DownloadState.Failed).kind)
+    }
+
+    @Test
+    fun `private mode keeps direct downloads out of the history`() = runTest {
+        val f = Fixture(this).directLink()
+
+        val id = f.manager.enqueue(request(settings = DownloadSettings(privateMode = true)))
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertTrue(f.history.rows.isEmpty())
     }
 
     @Test
