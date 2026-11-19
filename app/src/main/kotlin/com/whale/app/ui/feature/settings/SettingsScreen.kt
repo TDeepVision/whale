@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.BuildConfig
 import com.whale.app.R
 import com.whale.app.domain.model.AppSettings
-import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.AudioConversion
 import com.whale.app.domain.model.AudioQualityPreference
 import com.whale.app.domain.model.DarkThemeMode
@@ -42,7 +41,6 @@ import com.whale.app.domain.model.SponsorBlockCategories
 import com.whale.app.domain.model.SponsorBlockCategory
 import com.whale.app.domain.model.SubtitleConversion
 import com.whale.app.domain.model.VideoCodecPreference
-import com.whale.app.domain.model.VideoResolutionPreference
 import com.whale.app.domain.model.YtDlpChannel
 
 @Composable
@@ -70,7 +68,8 @@ fun SettingsScreen(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hi
 
         // ---- general ----
         item { SectionHeader(R.string.settings_general) }
-        item { SwitchRow(R.string.setting_format_selection, a.formatSelection, { v -> viewModel.updateApp { it.copy(formatSelection = v) } }, R.string.setting_format_selection_hint) }
+        item { SwitchRow(R.string.setting_configure_first, a.configureBeforeDownload, { v -> viewModel.updateApp { it.copy(configureBeforeDownload = v) } }, R.string.setting_configure_first_hint) }
+        item { ChoiceRow(R.string.setting_default_selection, a.formatSelection, listOf(false to R.string.option_auto, true to R.string.option_custom)) { v -> viewModel.updateApp { it.copy(formatSelection = v) } } }
         item { SwitchRow(R.string.setting_prepare, a.prepareAutomatically, { v -> viewModel.updateApp { it.copy(prepareAutomatically = v) } }, R.string.setting_prepare_hint) }
         item { SwitchRow(R.string.setting_notifications, a.notificationsEnabled, { v -> viewModel.updateApp { it.copy(notificationsEnabled = v) } }) }
         item { SwitchRow(R.string.setting_cellular, d.allowCellular, { v -> viewModel.updateDownload { it.copy(allowCellular = v) } }, R.string.setting_cellular_hint) }
@@ -109,25 +108,10 @@ fun SettingsScreen(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hi
             ) { v -> viewModel.updateDownload { it.copy(videoCodec = v) } }
         }
         item {
-            ChoiceRow(
-                R.string.setting_resolution, d.videoResolution,
-                listOf(
-                    VideoResolutionPreference.Any to R.string.option_best,
-                    VideoResolutionPreference.P2160 to R.string.res_2160,
-                    VideoResolutionPreference.P1440 to R.string.res_1440,
-                    VideoResolutionPreference.P1080 to R.string.res_1080,
-                    VideoResolutionPreference.P720 to R.string.res_720,
-                    VideoResolutionPreference.P480 to R.string.res_480,
-                    VideoResolutionPreference.P360 to R.string.res_360,
-                    VideoResolutionPreference.Lowest to R.string.option_lowest,
-                ),
-            ) { v -> viewModel.updateDownload { it.copy(videoResolution = v) } }
+            ChoiceRow(R.string.setting_resolution, d.videoResolution, ResolutionOptions) { v -> viewModel.updateDownload { it.copy(videoResolution = v) } }
         }
         item {
-            ChoiceRow(
-                R.string.setting_audio_codec, d.audioCodec,
-                listOf(AudioCodecPreference.Any to R.string.option_any, AudioCodecPreference.Opus to R.string.codec_opus, AudioCodecPreference.M4a to R.string.codec_m4a),
-            ) { v -> viewModel.updateDownload { it.copy(audioCodec = v) } }
+            ChoiceRow(R.string.setting_audio_codec, d.audioCodec, AudioCodecOptions) { v -> viewModel.updateDownload { it.copy(audioCodec = v) } }
         }
         item {
             ChoiceRow(

@@ -30,6 +30,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.whale.app.R
+import com.whale.app.domain.model.AudioCodecPreference
+import com.whale.app.domain.model.VideoResolutionPreference
+
+/** The resolution choices, shared by settings and the configure sheet. */
+val ResolutionOptions: List<Pair<VideoResolutionPreference, Int>> = listOf(
+    VideoResolutionPreference.Any to R.string.option_best,
+    VideoResolutionPreference.P2160 to R.string.res_2160,
+    VideoResolutionPreference.P1440 to R.string.res_1440,
+    VideoResolutionPreference.P1080 to R.string.res_1080,
+    VideoResolutionPreference.P720 to R.string.res_720,
+    VideoResolutionPreference.P480 to R.string.res_480,
+    VideoResolutionPreference.P360 to R.string.res_360,
+    VideoResolutionPreference.Lowest to R.string.option_lowest,
+)
+
+/** The audio codec choices, shared by settings and the configure sheet. */
+val AudioCodecOptions: List<Pair<AudioCodecPreference, Int>> = listOf(
+    AudioCodecPreference.Any to R.string.option_any,
+    AudioCodecPreference.Opus to R.string.codec_opus,
+    AudioCodecPreference.M4a to R.string.codec_m4a,
+)
 
 @Composable
 fun SectionHeader(titleRes: Int) {
@@ -63,6 +84,35 @@ fun SwitchRow(titleRes: Int, checked: Boolean, onChange: (Boolean) -> Unit, subt
     }
 }
 
+/** Radio options in a dialog; picking one calls [onSelect] and closes it. */
+@Composable
+fun <T> ChoiceDialog(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSelect: (T) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(titleRes)) },
+        text = {
+            Column {
+                options.forEach { (value, labelRes) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = value == current, role = Role.RadioButton) {
+                                onSelect(value)
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = value == current, onClick = null)
+                        Text(stringResource(labelRes), modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
 /** A row that shows the current value and opens a dialog with radio options. */
 @Composable
 fun <T> ChoiceRow(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSelect: (T) -> Unit) {
@@ -70,30 +120,7 @@ fun <T> ChoiceRow(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSele
     val currentLabel = options.firstOrNull { it.first == current }?.second
     ValueRow(titleRes, currentLabel?.let { stringResource(it) }.orEmpty()) { open = true }
     if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(titleRes)) },
-            text = {
-                Column {
-                    options.forEach { (value, labelRes) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = value == current, role = Role.RadioButton) {
-                                    onSelect(value)
-                                    open = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = value == current, onClick = null)
-                            Text(stringResource(labelRes), modifier = Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        ChoiceDialog(titleRes, current, options, onSelect, onDismiss = { open = false })
     }
 }
 
