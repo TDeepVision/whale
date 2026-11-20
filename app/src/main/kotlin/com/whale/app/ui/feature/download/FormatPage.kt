@@ -308,7 +308,8 @@ private fun FormatCell(format: Format, selected: Boolean, onClick: () -> Unit, m
     ).joinToString(" ").uppercase()
     FormatCell(
         title = format.format ?: format.formatId.orEmpty(),
-        line1 = listOf(size, bitrate).filter { it.isNotEmpty() }.joinToString(" "),
+        // Only the Latin "kbps" part is isolated; the size already reads correctly in the app's language.
+        line1 = listOf(size, bitrate.isolateLtr()).filter { it.isNotEmpty() }.joinToString("  "),
         line2 = listOfNotNull(format.ext?.uppercase(), codecs.takeIf { it.isNotEmpty() }?.let { "($it)" }).joinToString(" "),
         selected = selected,
         onClick = onClick,
@@ -350,7 +351,7 @@ private fun FormatCell(
         )
         if (line1.isNotEmpty()) {
             Text(
-                text = line1.isolateLtr(),
+                text = line1,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
