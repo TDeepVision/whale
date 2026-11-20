@@ -382,7 +382,6 @@ private fun HistoryRow(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAudio = file?.type == MediaType.Audio
     val formatSize = rememberSizeFormatter()
     Box(
         modifier = modifier
@@ -410,7 +409,7 @@ private fun HistoryRow(
             ) {
                 Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(start = 4.dp, end = 16.dp))
             }
-            Thumbnail(item.thumbnailUrl, isAudio)
+            Thumbnail(item.thumbnailUrl)
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp).weight(1f).height(90.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -451,11 +450,11 @@ private fun HistoryRow(
 }
 
 @Composable
-private fun Thumbnail(url: String, isAudio: Boolean) {
+private fun Thumbnail(url: String) {
     Box(
         modifier = Modifier
             .height(90.dp)
-            .aspectRatio(if (isAudio) 1f else 16f / 9f, matchHeightConstraintsFirst = true)
+            .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
             .clip(MaterialTheme.shapes.extraSmall)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
