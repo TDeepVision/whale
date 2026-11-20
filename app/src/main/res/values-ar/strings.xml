@@ -77,6 +77,16 @@
     <string name="delete_file_too">احذف الملف أيضاً</string>
     <string name="action_save">حفظ</string>
     <string name="settings_general">عام</string>
+    <string name="settings_cat_storage">مجلد التنزيل</string>
+    <string name="settings_cat_subtitles">الترجمات</string>
+    <string name="settings_desc_general">مسار التنزيل والإشعارات وyt-dlp</string>
+    <string name="settings_desc_download">الملفات والبيانات الوصفية والأرشيف</string>
+    <string name="settings_desc_storage">مكان حفظ الملفات</string>
+    <string name="settings_desc_format">الجودة والترميز والتحويل</string>
+    <string name="settings_desc_subtitles">اللغات والدمج</string>
+    <string name="settings_desc_network">السرعة والوكيل ووكيل المستخدم</string>
+    <string name="settings_desc_appearance">السمة واللغة</string>
+    <string name="settings_desc_about">الإصدار والترخيص</string>
     <string name="configure_title">ضبط الإعدادات قبل التنزيل</string>
     <string name="configure_subtitle">خصص هذا التحميل</string>
     <string name="download_type">نوع التحميل</string>
@@ -142,7 +152,6 @@
     <string name="setting_custom_sorting">ترتيب صيغ مخصص</string>
     <string name="setting_custom_sorting_hint">استخدم حقول الترتيب الخاصة بك في yt-dlp</string>
     <string name="setting_sorting_fields">حقول الترتيب</string>
-    <string name="settings_subtitles">الترجمة وSponsorBlock</string>
     <string name="setting_subtitles">تنزيل الترجمة</string>
     <string name="setting_embed_subtitles">تضمين الترجمة</string>
     <string name="setting_embed_subtitles_hint">تُدمج الفيديوهات في صيغة MKV</string>
@@ -172,7 +181,6 @@
     <string name="setting_proxy_url">عنوان الوكيل</string>
     <string name="setting_ipv4">فرض IPv4</string>
     <string name="setting_user_agent">وكيل المستخدم (User Agent)</string>
-    <string name="settings_storage">التخزين</string>
     <string name="setting_download_folder">مجلد التنزيل</string>
     <string name="folder_default">Downloads/Whale (الافتراضي)</string>
     <string name="folder_unavailable">المجلد لم يعد متاحاً</string>

@@ -16,3 +16,6 @@ data object DownloadsRoute
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data class SettingsCategoryRoute(val name: String)

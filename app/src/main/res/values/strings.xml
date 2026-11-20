@@ -73,6 +73,16 @@
     <string name="delete_file_too">Also delete the file</string>
     <string name="action_save">Save</string>
     <string name="settings_general">General</string>
+    <string name="settings_cat_storage">Download folder</string>
+    <string name="settings_cat_subtitles">Subtitles</string>
+    <string name="settings_desc_general">Download flow, notifications, yt-dlp</string>
+    <string name="settings_desc_download">Files, metadata, archive</string>
+    <string name="settings_desc_storage">Where files are saved</string>
+    <string name="settings_desc_format">Quality, codecs, conversion</string>
+    <string name="settings_desc_subtitles">Languages, embedding</string>
+    <string name="settings_desc_network">Speed, proxy, user agent</string>
+    <string name="settings_desc_appearance">Theme and language</string>
+    <string name="settings_desc_about">Version and license</string>
     <string name="configure_title">Settings before download</string>
     <string name="configure_subtitle">Customize this download</string>
     <string name="download_type">Download type</string>
@@ -138,7 +148,6 @@
     <string name="setting_custom_sorting">Custom format sorting</string>
     <string name="setting_custom_sorting_hint">Use your own yt-dlp sort fields</string>
     <string name="setting_sorting_fields">Sort fields</string>
-    <string name="settings_subtitles">Subtitles and SponsorBlock</string>
     <string name="setting_subtitles">Download subtitles</string>
     <string name="setting_embed_subtitles">Embed subtitles</string>
     <string name="setting_embed_subtitles_hint">Videos are merged into MKV</string>
@@ -168,7 +177,6 @@
     <string name="setting_proxy_url">Proxy address</string>
     <string name="setting_ipv4">Force IPv4</string>
     <string name="setting_user_agent">User agent</string>
-    <string name="settings_storage">Storage</string>
     <string name="setting_download_folder">Download folder</string>
     <string name="folder_default">Downloads/Whale (default)</string>
     <string name="folder_unavailable">Folder no longer available</string>

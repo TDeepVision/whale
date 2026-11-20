@@ -13,15 +13,18 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.whale.app.ui.feature.download.DownloadScreen
 import com.whale.app.ui.feature.download.FormatPage
 import com.whale.app.ui.feature.downloads.DownloadsScreen
 import com.whale.app.ui.feature.queue.QueueScreen
+import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsScreen
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
 import com.whale.app.ui.navigation.FormatRoute
 import com.whale.app.ui.navigation.QueueRoute
+import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
 import com.whale.app.ui.theme.motion.animatedComposable
 
@@ -58,7 +61,19 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
             }
             animatedComposable<QueueRoute>(direction) { QueueScreen(onNavigateBack = back) }
             animatedComposable<DownloadsRoute>(direction) { DownloadsScreen(onNavigateBack = back) }
-            animatedComposable<SettingsRoute>(direction) { SettingsScreen(onNavigateBack = back) }
+            animatedComposable<SettingsRoute>(direction) {
+                SettingsScreen(
+                    category = null,
+                    onNavigateBack = back,
+                    onOpenCategory = { navController.navigate(SettingsCategoryRoute(it.name)) { launchSingleTop = true } },
+                )
+            }
+            animatedComposable<SettingsCategoryRoute>(direction) { entry ->
+                SettingsScreen(
+                    category = SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().name),
+                    onNavigateBack = back,
+                )
+            }
         }
     }
 }
