@@ -26,3 +26,12 @@ data class SelectionState(val ids: Set<Long> = emptySet()) {
         else -> SelectionLevel.Some
     }
 }
+
+/** How many selected downloads are video and how many are audio, for the selection bar. */
+data class SelectionCounts(val video: Int, val audio: Int)
+
+/** Files whose details are not loaded yet count as video, as the type filter does. */
+fun selectionCounts(ids: Set<Long>, files: Map<Long, StoredFile>): SelectionCounts {
+    val audio = ids.count { files[it]?.type == MediaType.Audio }
+    return SelectionCounts(video = ids.size - audio, audio = audio)
+}
