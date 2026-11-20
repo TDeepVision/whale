@@ -235,54 +235,55 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        // The field lives at the top of the list, so bring it into view when search opens (as Seal does).
-        LaunchedEffect(state.searchOpen) { if (state.searchOpen) listState.animateScrollToItem(0) }
-        LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, contentPadding = innerPadding) {
-            item {
-                Column {
-                    AnimatedVisibility(
-                        visible = state.searchOpen,
-                        enter = expandVertically(WhaleMotion.spatial()) + fadeIn(WhaleMotion.effects()),
-                        exit = shrinkVertically(WhaleMotion.spatial()) + fadeOut(WhaleMotion.effects()),
-                    ) {
-                        SearchField(query = state.filters.query, onQueryChange = viewModel::onQueryChange)
-                    }
-                    FilterRow(state, viewModel)
-                }
+        Column(Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())) {
+            // The field sits under the bar, so it stays visible whatever the list scroll position is.
+            AnimatedVisibility(
+                visible = state.searchOpen,
+                enter = expandVertically(WhaleMotion.spatial()) + fadeIn(WhaleMotion.effects()),
+                exit = shrinkVertically(WhaleMotion.spatial()) + fadeOut(WhaleMotion.effects()),
+            ) {
+                SearchField(query = state.filters.query, onQueryChange = viewModel::onQueryChange)
             }
-            if (state.items.isEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(if (state.isHistoryEmpty) R.string.downloads_empty else R.string.downloads_no_match),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 32.dp).fillMaxWidth(),
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding()),
+            ) {
+                item { FilterRow(state, viewModel) }
+                if (state.items.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(if (state.isHistoryEmpty) R.string.downloads_empty else R.string.downloads_no_match),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 32.dp).fillMaxWidth(),
+                        )
+                    }
+                }
+                items(state.items, key = { it.id }) { item ->
+                    val isSelected = item.id in state.selectedIds
+                    HistoryRow(
+                        item = item,
+                        file = state.files[item.id],
+                        selecting = selecting,
+                        selected = isSelected,
+                        onClick = {
+                            if (selecting) {
+                                haptics.performToggle(!isSelected)
+                                viewModel.toggleSelected(item.id)
+                            } else {
+                                openItem(item)
+                            }
+                        },
+                        onLongClick = {
+                            // A long press starts selection with this item; in selection mode it just toggles.
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.toggleSelected(item.id)
+                        },
+                        onMore = { detail = item },
+                        modifier = Modifier.animateItem(),
                     )
                 }
-            }
-            items(state.items, key = { it.id }) { item ->
-                val isSelected = item.id in state.selectedIds
-                HistoryRow(
-                    item = item,
-                    file = state.files[item.id],
-                    selecting = selecting,
-                    selected = isSelected,
-                    onClick = {
-                        if (selecting) {
-                            haptics.performToggle(!isSelected)
-                            viewModel.toggleSelected(item.id)
-                        } else {
-                            openItem(item)
-                        }
-                    },
-                    onLongClick = {
-                        // A long press starts selection with this item; in selection mode it just toggles.
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.toggleSelected(item.id)
-                    },
-                    onMore = { detail = item },
-                    modifier = Modifier.animateItem(),
-                )
             }
         }
     }
@@ -343,7 +344,7 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
 private fun HapticFeedback.performToggle(on: Boolean) =
     performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
 
-/** Back, the search toggle and the overflow actions; the field itself lives in the list. */
+/** Back, the search toggle and the overflow actions; the field itself sits under this bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopBar(
