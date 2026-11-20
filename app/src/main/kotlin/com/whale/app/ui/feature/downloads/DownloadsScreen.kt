@@ -5,13 +5,16 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,66 +25,48 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.expandHorizontally
-import com.whale.app.ui.theme.pressScale
-import com.whale.app.ui.theme.WhaleMotion
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.border
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
-import com.whale.app.ui.util.isolateLtr
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,8 +80,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -109,6 +97,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.whale.app.ui.theme.WhaleMotion
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -117,9 +106,11 @@ import com.whale.app.core.download.ExportedFile
 import com.whale.app.core.files.FileOpener
 import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.ui.util.byContentDirection
+import com.whale.app.ui.util.isolateLtr
 import com.whale.app.ui.util.rememberSizeFormatter
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +124,7 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
     var confirmDeleteSelected by remember { mutableStateOf(false) }
     val missingMessage = stringResource(R.string.file_missing)
     val selecting = state.isSelecting
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     LaunchedEffect(Unit) { viewModel.refreshFiles() }
 
@@ -152,30 +144,41 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-        ) {
-            item {
-                TopBar(
-                    onNavigateBack = onNavigateBack,
-                    searchOpen = state.searchOpen,
-                    query = state.filters.query,
-                    onQueryChange = viewModel::onQueryChange,
-                    onOpenSearch = viewModel::openSearch,
-                    onCloseSearch = viewModel::closeSearch,
-                    onSelectAll = viewModel::toggleSelectAll,
-                    selectAllEnabled = state.items.isNotEmpty(),
+    Scaffold(
+        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            TopBar(
+                onNavigateBack = onNavigateBack,
+                searchOpen = state.searchOpen,
+                query = state.filters.query,
+                onQueryChange = viewModel::onQueryChange,
+                onOpenSearch = viewModel::openSearch,
+                onCloseSearch = viewModel::closeSearch,
+                onSelectAll = viewModel::toggleSelectAll,
+                selectAllEnabled = state.items.isNotEmpty(),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        bottomBar = {
+            AnimatedVisibility(
+                visible = selecting,
+                enter = slideInVertically(WhaleMotion.spatial()) { it } + fadeIn(WhaleMotion.effects()),
+                exit = slideOutVertically(WhaleMotion.spatial()) { it } + fadeOut(WhaleMotion.effects()),
+            ) {
+                SelectionBar(
+                    counts = selectionCounts(state.selectedIds, state.files),
+                    level = state.selectionLevel,
+                    onToggleAll = {
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        viewModel.toggleSelectAll()
+                    },
+                    onDelete = { confirmDeleteSelected = true },
                 )
             }
-            item {
-                Text(
-                    text = stringResource(R.string.screen_downloads_title),
-                    style = MaterialTheme.typography.displaySmall,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
-            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { innerPadding ->
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = innerPadding) {
             item {
                 FilterRow(state, viewModel)
             }
@@ -213,26 +216,6 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
                     modifier = Modifier.animateItem(),
                 )
             }
-        }
-
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp))
-
-        AnimatedVisibility(
-            visible = selecting,
-            enter = slideInVertically(WhaleMotion.spatial()) { it } + fadeIn(WhaleMotion.effects()),
-            exit = slideOutVertically(WhaleMotion.spatial()) { it } + fadeOut(WhaleMotion.effects()),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            SelectionBar(
-                count = state.selectedIds.size,
-                level = state.selectionLevel,
-                onToggleAll = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    viewModel.toggleSelectAll()
-                },
-                onDelete = { confirmDeleteSelected = true },
-                modifier = Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            )
         }
     }
 
@@ -281,6 +264,7 @@ private fun HapticFeedback.performToggle(on: Boolean) =
     performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
 
 /** Search and overflow actions; the search icon turns the bar into a search field with a clear button. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopBar(
     onNavigateBack: () -> Unit,
@@ -291,51 +275,61 @@ private fun TopBar(
     onCloseSearch: () -> Unit,
     onSelectAll: () -> Unit,
     selectAllEnabled: Boolean,
+    scrollBehavior: TopAppBarScrollBehavior,
 ) {
     if (searchOpen) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).focusRequester(focus),
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.search_downloads)) },
-            leadingIcon = {
-                IconButton(onClick = onCloseSearch) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_close_search))
-                }
-            },
-            trailingIcon = {
-                // Clears the text first; the field stays open so another search can start right away.
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_clear)) }
-                }
-            },
-            shape = RoundedCornerShape(28.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { /* the list already follows the text */ }),
-        )
+        Box(Modifier.statusBarsPadding().padding(vertical = 8.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).focusRequester(focus),
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.search_downloads)) },
+                leadingIcon = {
+                    IconButton(onClick = onCloseSearch) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_close_search))
+                    }
+                },
+                trailingIcon = {
+                    // Clears the text first; the field stays open so another search can start right away.
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_clear)) }
+                    }
+                },
+                shape = RoundedCornerShape(28.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { /* the list already follows the text */ }),
+            )
+        }
     } else {
         var menuOpen by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onOpenSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.action_search)) }
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.action_more)) }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_select_all)) },
-                        enabled = selectAllEnabled,
-                        onClick = {
-                            menuOpen = false
-                            onSelectAll()
-                        },
-                    )
+        LargeTopAppBar(
+            title = { Text(stringResource(R.string.screen_downloads_title)) },
+            navigationIcon = {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                 }
-            }
-        }
+            },
+            actions = {
+                IconButton(onClick = onOpenSearch) { Icon(Icons.Outlined.Search, stringResource(R.string.action_search)) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more)) }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_select_all)) },
+                            enabled = selectAllEnabled,
+                            onClick = {
+                                menuOpen = false
+                                onSelectAll()
+                            },
+                        )
+                    }
+                }
+            },
+            scrollBehavior = scrollBehavior,
+        )
     }
 }
 
@@ -343,10 +337,10 @@ private fun TopBar(
 @Composable
 private fun FilterRow(state: DownloadsUiState, viewModel: DownloadsViewModel) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
     ) {
         item {
             FilterChip(selected = state.filters.audio, onClick = viewModel::toggleAudio, label = { Text(stringResource(R.string.filter_audio)) })
@@ -375,9 +369,6 @@ private fun platformLabel(extractor: String): String =
         extractor
     }
 
-private val ThumbnailWidth = 168.dp
-private val ThumbnailHeight = ThumbnailWidth * 9 / 16
-
 /** One download: thumbnail, title, author and size, with a per-item menu. Flat, no card. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -391,80 +382,81 @@ private fun HistoryRow(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val source = remember { MutableInteractionSource() }
+    val isAudio = file?.type == MediaType.Audio
     val formatSize = rememberSizeFormatter()
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .pressScale(source, 0.985f)
-            .clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent)
             .semantics { this.selected = selected }
-            .combinedClickable(
-                interactionSource = source,
-                indication = LocalIndication.current,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onLongClickLabel = stringResource(R.string.action_select),
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.Top,
+            .then(
+                if (selecting) {
+                    Modifier.selectable(selected = selected, onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        onLongClickLabel = stringResource(R.string.action_select),
+                    )
+                },
+            ),
     ) {
-        // Seal-style: only this small box shows the selection; the row and picture stay as they are.
-        AnimatedVisibility(
-            visible = selecting,
-            enter = fadeIn(WhaleMotion.effects()) + expandHorizontally(WhaleMotion.spatial(), expandFrom = Alignment.Start),
-            exit = fadeOut(WhaleMotion.effects()) + shrinkHorizontally(WhaleMotion.spatial(), shrinkTowards = Alignment.Start),
-        ) {
-            Box(Modifier.width(44.dp).height(ThumbnailHeight), contentAlignment = Alignment.Center) {
-                Checkbox(checked = selected, onCheckedChange = null)
+        Row(Modifier.fillMaxWidth().padding(12.dp)) {
+            AnimatedVisibility(
+                visible = selecting,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                enter = fadeIn(WhaleMotion.effects()) + expandHorizontally(WhaleMotion.spatial(), expandFrom = Alignment.Start),
+                exit = fadeOut(WhaleMotion.effects()) + shrinkHorizontally(WhaleMotion.spatial(), shrinkTowards = Alignment.Start),
+            ) {
+                Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(start = 4.dp, end = 16.dp))
             }
-        }
-        Thumbnail(item.thumbnailUrl)
-        Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = item.title,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleSmall.byContentDirection(),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val author = item.author.takeIf { it.isNotEmpty() }
-            if (author != null) {
-                Text(
-                    text = author,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodySmall.byContentDirection(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-          }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val unavailable = file?.exists == false
-                Text(
-                    text = if (unavailable) stringResource(R.string.item_unavailable) else formatSize(file?.sizeBytes?.toDouble()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                ItemMenu(onMore, enabled = !selecting)
+            Thumbnail(item.thumbnailUrl, isAudio)
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp).weight(1f).height(90.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        text = item.title,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.titleSmall.byContentDirection(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val author = item.author.takeIf { it.isNotEmpty() }
+                    if (author != null) {
+                        Text(
+                            text = author,
+                            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                            style = MaterialTheme.typography.bodySmall.byContentDirection(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val unavailable = file?.exists == false
+                    Text(
+                        text = if (unavailable) stringResource(R.string.item_unavailable) else formatSize(file?.sizeBytes?.toDouble()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ItemMenu(onMore, enabled = !selecting)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Thumbnail(url: String) {
+private fun Thumbnail(url: String, isAudio: Boolean) {
     Box(
         modifier = Modifier
-            .width(ThumbnailWidth)
-            .height(ThumbnailHeight)
-            .clip(RoundedCornerShape(8.dp))
+            .height(90.dp)
+            .aspectRatio(if (isAudio) 1f else 16f / 9f, matchHeightConstraintsFirst = true)
+            .clip(MaterialTheme.shapes.extraSmall)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {

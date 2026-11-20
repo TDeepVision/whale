@@ -216,10 +216,7 @@
     <string name="sb_hook">Hook or greeting</string>
     <string name="setting_prepare">Prepare links automatically</string>
     <string name="setting_prepare_hint">Look the link up as soon as you paste it, so formats appear instantly</string>
-    <plurals name="selection_count">
-        <item quantity="one">%d selected</item>
-        <item quantity="other">%d selected</item>
-    </plurals>
+    <string name="selection_by_type">%1$d video file(s), %2$d audio file(s)</string>
     <plurals name="delete_selected_message">
         <item quantity="one">%d item will be removed from the history.</item>
         <item quantity="other">%d items will be removed from the history.</item>
