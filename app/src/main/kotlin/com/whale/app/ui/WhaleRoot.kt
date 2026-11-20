@@ -26,7 +26,10 @@ import com.whale.app.ui.navigation.FormatRoute
 import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
+import com.whale.app.ui.theme.motion.OFFSET
 import com.whale.app.ui.theme.motion.animatedComposable
+import com.whale.app.ui.theme.motion.materialSharedAxisXIn
+import com.whale.app.ui.theme.motion.materialSharedAxisXOut
 
 @Composable
 fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
@@ -42,7 +45,14 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
         if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) navController.popBackStack()
     }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        NavHost(navController = navController, startDestination = DownloadRoute, modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = DownloadRoute,
+            modifier = Modifier.fillMaxSize(),
+            // The back gesture uses the same slide as the back arrow; the library default scales the page to 0.7.
+            predictivePopEnterTransition = { _ -> materialSharedAxisXIn(initialOffsetX = { w -> -(w * OFFSET).toInt() * direction }) },
+            predictivePopExitTransition = { _ -> materialSharedAxisXOut(targetOffsetX = { w -> (w * OFFSET).toInt() * direction }) },
+        ) {
             animatedComposable<DownloadRoute>(direction) {
                 DownloadScreen(
                     sharedUrl = sharedUrl,
