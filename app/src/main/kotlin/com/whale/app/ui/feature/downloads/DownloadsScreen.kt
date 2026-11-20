@@ -9,9 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,29 +26,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Output
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
@@ -61,17 +62,21 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
@@ -203,8 +208,6 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
             TopBar(
                 onNavigateBack = onNavigateBack,
                 searchOpen = state.searchOpen,
-                query = state.filters.query,
-                onQueryChange = viewModel::onQueryChange,
                 onOpenSearch = viewModel::openSearch,
                 onCloseSearch = viewModel::closeSearch,
                 onExport = { showExport = true },
@@ -231,9 +234,21 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = innerPadding) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // The field lives at the top of the list, so bring it into view when search opens (as Seal does).
+        LaunchedEffect(state.searchOpen) { if (state.searchOpen) listState.animateScrollToItem(0) }
+        LazyColumn(modifier = Modifier.fillMaxSize(), state = listState, contentPadding = innerPadding) {
             item {
-                FilterRow(state, viewModel)
+                Column {
+                    AnimatedVisibility(
+                        visible = state.searchOpen,
+                        enter = expandVertically(WhaleMotion.spatial()) + fadeIn(WhaleMotion.effects()),
+                        exit = shrinkVertically(WhaleMotion.spatial()) + fadeOut(WhaleMotion.effects()),
+                    ) {
+                        SearchField(query = state.filters.query, onQueryChange = viewModel::onQueryChange)
+                    }
+                    FilterRow(state, viewModel)
+                }
             }
             if (state.items.isEmpty()) {
                 item {
@@ -328,81 +343,99 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
 private fun HapticFeedback.performToggle(on: Boolean) =
     performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
 
-/** Search and overflow actions; the search icon turns the bar into a search field with a clear button. */
+/** Back, the search toggle and the overflow actions; the field itself lives in the list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopBar(
     onNavigateBack: () -> Unit,
     searchOpen: Boolean,
-    query: String,
-    onQueryChange: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
-    if (searchOpen) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        Box(Modifier.statusBarsPadding().padding(vertical = 8.dp)) {
-            OutlinedTextField(
+    var menuOpen by remember { mutableStateOf(false) }
+    LargeTopAppBar(
+        title = { Text(stringResource(R.string.screen_downloads_title)) },
+        navigationIcon = {
+            IconButton(onClick = onNavigateBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
+            }
+        },
+        actions = {
+            IconToggleButton(
+                checked = searchOpen,
+                onCheckedChange = { if (it) onOpenSearch() else onCloseSearch() },
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            ) {
+                Icon(Icons.Outlined.Search, stringResource(R.string.action_search))
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more)) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_export)) },
+                        leadingIcon = { Icon(Icons.Outlined.Output, null) },
+                        onClick = {
+                            menuOpen = false
+                            onExport()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_import)) },
+                        leadingIcon = { Icon(Icons.Outlined.Restore, null) },
+                        onClick = {
+                            menuOpen = false
+                            onImport()
+                        },
+                    )
+                }
+            }
+        },
+        scrollBehavior = scrollBehavior,
+    )
+}
+
+/** Seal's search bar: a rounded surface holding a borderless field, focused as soon as it appears. */
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Surface(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(16.dp))
+            Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextField(
                 value = query,
                 onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).focusRequester(focus),
-                singleLine = true,
+                modifier = Modifier.weight(1f).focusRequester(focus),
                 placeholder = { Text(stringResource(R.string.search_downloads)) },
-                leadingIcon = {
-                    IconButton(onClick = onCloseSearch) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_close_search))
-                    }
-                },
-                trailingIcon = {
-                    // Clears the text first; the field stays open so another search can start right away.
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_clear)) }
-                    }
-                },
-                shape = RoundedCornerShape(28.dp),
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { /* the list already follows the text */ }),
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Outlined.Clear, stringResource(R.string.action_clear), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
             )
         }
-    } else {
-        var menuOpen by remember { mutableStateOf(false) }
-        LargeTopAppBar(
-            title = { Text(stringResource(R.string.screen_downloads_title)) },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
-                }
-            },
-            actions = {
-                IconButton(onClick = onOpenSearch) { Icon(Icons.Outlined.Search, stringResource(R.string.action_search)) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more)) }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_export)) },
-                            leadingIcon = { Icon(Icons.Outlined.Output, null) },
-                            onClick = {
-                                menuOpen = false
-                                onExport()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_import)) },
-                            leadingIcon = { Icon(Icons.Outlined.Restore, null) },
-                            onClick = {
-                                menuOpen = false
-                                onImport()
-                            },
-                        )
-                    }
-                }
-            },
-            scrollBehavior = scrollBehavior,
-        )
     }
 }
 
