@@ -51,4 +51,28 @@ class SelectionStateTest {
         assertEquals(setOf(2L, 3L), s.ids)
         assertTrue(SelectionState(setOf(1)).retainOnly(listOf(1L)).ids == setOf(1L))
     }
+
+    @Test
+    fun `countsSplitByType`() {
+        val files = mapOf(
+            1L to StoredFile(true, 1, "audio/ogg"),
+            2L to StoredFile(true, 1, "video/mp4"),
+            3L to StoredFile(true, 1, "video/webm"),
+        )
+
+        assertEquals(
+            SelectionCounts(video = 2, audio = 1),
+            selectionCounts(setOf(1L, 2L, 3L), files),
+        )
+    }
+
+    @Test
+    fun `unknownFileCountsAsVideo`() {
+        assertEquals(SelectionCounts(video = 1, audio = 0), selectionCounts(setOf(9L), emptyMap()))
+    }
+
+    @Test
+    fun `emptySelectionIsZero`() {
+        assertEquals(SelectionCounts(0, 0), selectionCounts(emptySet(), emptyMap()))
+    }
 }
