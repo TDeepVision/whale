@@ -255,6 +255,14 @@
     <string name="action_search">بحث</string>
     <string name="action_close_search">إغلاق البحث</string>
     <string name="action_more">خيارات إضافية</string>
-    <string name="action_select_all">تحديد الكل</string>
     <string name="action_share">مشاركة</string>
+    <string name="action_export">استخراج</string>
+    <string name="action_import">استرداد</string>
+    <string name="export_title">تصدير سجل التنزيلات</string>
+    <string name="export_full_backup">نسخة احتياطية كاملة</string>
+    <string name="export_urls">روابط الفيديوهات</string>
+    <string name="export_done">تم التصدير</string>
+    <string name="export_failed">تعذّر حفظ الملف</string>
+    <string name="import_added">أُضيف %d عنصر</string>
+    <string name="import_bad_file">ملف نسخة احتياطية غير صالح</string>
 </resources>

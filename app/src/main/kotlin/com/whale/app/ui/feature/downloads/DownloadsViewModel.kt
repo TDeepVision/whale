@@ -136,6 +136,25 @@ class DownloadsViewModel @Inject constructor(
         }
     }
 
+    // ---- export / import -----------------------------------------------------------------------
+
+    suspend fun exportHistory(type: BackupType): String = HistoryBackup.encode(history.getAll(), type)
+
+    /** Adds the backup's entries that are not already in the history; reports how many were added, or null for a bad file. */
+    fun importHistory(text: String, onResult: (Int?) -> Unit) {
+        viewModelScope.launch {
+            val items = try {
+                HistoryBackup.decode(text)
+            } catch (_: IllegalArgumentException) {
+                onResult(null)
+                return@launch
+            }
+            val before = history.getAll().size
+            history.insertAll(items)
+            onResult(history.getAll().size - before)
+        }
+    }
+
     suspend fun mimeType(item: DownloadedVideoEntity): String =
         withContext(Dispatchers.IO) { fileOps.mimeType(item.filePath) }
 
