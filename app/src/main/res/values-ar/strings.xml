@@ -253,7 +253,6 @@
     <string name="action_open">فتح</string>
     <string name="action_share_link">مشاركة الرابط</string>
     <string name="action_search">بحث</string>
-    <string name="action_close_search">إغلاق البحث</string>
     <string name="action_more">خيارات إضافية</string>
     <string name="action_share">مشاركة</string>
     <string name="action_export">استخراج</string>
