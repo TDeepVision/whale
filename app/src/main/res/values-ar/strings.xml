@@ -220,14 +220,7 @@
     <string name="sb_hook">الافتتاحية الجاذبة أو التحية</string>
     <string name="setting_prepare">تجهيز الروابط تلقائياً</string>
     <string name="setting_prepare_hint">يبدأ البحث عن الفيديو فور لصق الرابط، فتظهر الصيغ فوراً عند الضغط على تنزيل</string>
-    <plurals name="selection_count">
-        <item quantity="zero">لا شيء محدد</item>
-        <item quantity="one">تم تحديد عنصر</item>
-        <item quantity="two">تم تحديد عنصرين</item>
-        <item quantity="few">تم تحديد %d عناصر</item>
-        <item quantity="many">تم تحديد %d عنصراً</item>
-        <item quantity="other">تم تحديد %d عنصر</item>
-    </plurals>
+    <string name="selection_by_type">%1$d ملف(ات) فيديو، %2$d ملف(ات) صوت</string>
     <plurals name="delete_selected_message">
         <item quantity="zero">لن يُحذف شيء من السجل.</item>
         <item quantity="one">سيُحذف عنصر واحد من السجل.</item>
