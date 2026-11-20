@@ -247,6 +247,14 @@
     <string name="action_search">Search</string>
     <string name="action_close_search">Close search</string>
     <string name="action_more">More options</string>
-    <string name="action_select_all">Select all</string>
     <string name="action_share">Share</string>
+    <string name="action_export">Export</string>
+    <string name="action_import">Import</string>
+    <string name="export_title">Export download history</string>
+    <string name="export_full_backup">Full backup</string>
+    <string name="export_urls">Video URLs</string>
+    <string name="export_done">Exported</string>
+    <string name="export_failed">Could not save the file</string>
+    <string name="import_added">Added %d items</string>
+    <string name="import_bad_file">Not a valid backup file</string>
 </resources>

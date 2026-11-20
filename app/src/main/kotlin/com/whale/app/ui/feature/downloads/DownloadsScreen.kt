@@ -3,7 +3,10 @@ package com.whale.app.ui.feature.downloads
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -32,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Output
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -60,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -90,8 +97,10 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -108,7 +117,9 @@ import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.ui.util.byContentDirection
 import com.whale.app.ui.util.isolateLtr
 import com.whale.app.ui.util.rememberSizeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,14 +128,56 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val haptics = LocalHapticFeedback.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var detail by remember { mutableStateOf<DownloadedVideoEntity?>(null) }
     var pendingDelete by remember { mutableStateOf<DownloadedVideoEntity?>(null) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<String?>(null) } // text waiting for a file
     val missingMessage = stringResource(R.string.file_missing)
+    val exportedMsg = stringResource(R.string.export_done)
+    val exportFailedMsg = stringResource(R.string.export_failed)
+    val badFileMsg = stringResource(R.string.import_bad_file)
+    val addedMsgFor: (Int) -> String = { amount -> resources.getString(R.string.import_added, amount) }
     val selecting = state.isSelecting
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    // Writes the pending export text to the file the user picked; a dismissed picker leaves nothing behind.
+    val writeExport: (Uri?) -> Unit = { uri ->
+        val text = pendingExport
+        pendingExport = null
+        if (uri != null && text != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                    }.isSuccess
+                }
+                snackbar.showSnackbar(if (saved) exportedMsg else exportFailedMsg)
+            }
+        }
+    }
+
+    val readImport: (Uri) -> Unit = { uri ->
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            }
+            if (text == null) {
+                snackbar.showSnackbar(badFileMsg)
+            } else {
+                viewModel.importHistory(text) { added ->
+                    scope.launch { snackbar.showSnackbar(if (added == null) badFileMsg else addedMsgFor(added)) }
+                }
+            }
+        }
+    }
+
+    val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> writeExport(uri) }
+    val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> writeExport(uri) }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { readImport(it) } }
 
     LaunchedEffect(Unit) { viewModel.refreshFiles() }
 
@@ -154,8 +207,8 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
                 onQueryChange = viewModel::onQueryChange,
                 onOpenSearch = viewModel::openSearch,
                 onCloseSearch = viewModel::closeSearch,
-                onSelectAll = viewModel::toggleSelectAll,
-                selectAllEnabled = state.items.isNotEmpty(),
+                onExport = { showExport = true },
+                onImport = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -246,6 +299,18 @@ fun DownloadsScreen(onNavigateBack: () -> Unit, viewModel: DownloadsViewModel = 
             onDismiss = { pendingDelete = null },
         )
     }
+    if (showExport) {
+        ExportDialog(
+            onExport = { type ->
+                showExport = false
+                scope.launch {
+                    pendingExport = viewModel.exportHistory(type)
+                    if (type == BackupType.FullBackup) exportJson.launch("whale-history.json") else exportText.launch("whale-urls.txt")
+                }
+            },
+            onDismiss = { showExport = false },
+        )
+    }
     if (confirmDeleteSelected) {
         val count = state.selectedIds.size
         DeleteDialog(
@@ -273,8 +338,8 @@ private fun TopBar(
     onQueryChange: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
-    onSelectAll: () -> Unit,
-    selectAllEnabled: Boolean,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
     if (searchOpen) {
@@ -318,11 +383,19 @@ private fun TopBar(
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more)) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_select_all)) },
-                            enabled = selectAllEnabled,
+                            text = { Text(stringResource(R.string.action_export)) },
+                            leadingIcon = { Icon(Icons.Outlined.Output, null) },
                             onClick = {
                                 menuOpen = false
-                                onSelectAll()
+                                onExport()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_import)) },
+                            leadingIcon = { Icon(Icons.Outlined.Restore, null) },
+                            onClick = {
+                                menuOpen = false
+                                onImport()
                             },
                         )
                     }
@@ -527,6 +600,39 @@ private fun DetailSheet(
         }
     }
 }
+/** Seal's export chooser: a full re-importable backup or just the links. */
+@Composable
+private fun ExportDialog(onExport: (BackupType) -> Unit, onDismiss: () -> Unit) {
+    var type by remember { mutableStateOf(BackupType.FullBackup) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Output, null) },
+        title = { Text(stringResource(R.string.export_title)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                ExportOption(stringResource(R.string.export_full_backup), type == BackupType.FullBackup) { type = BackupType.FullBackup }
+                ExportOption(stringResource(R.string.export_urls), type == BackupType.UrlList) { type = BackupType.UrlList }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onExport(type) }) { Text(stringResource(R.string.action_export)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun ExportOption(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton) { onSelect() }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.padding(start = 12.dp))
+    }
+}
+
 @Composable
 private fun DeleteDialog(title: String, onConfirm: (deleteFile: Boolean) -> Unit, onDismiss: () -> Unit) {
     var alsoFile by remember { mutableStateOf(false) }
