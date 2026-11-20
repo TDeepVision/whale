@@ -26,10 +26,9 @@ import com.whale.app.ui.navigation.FormatRoute
 import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
-import com.whale.app.ui.theme.motion.OFFSET
 import com.whale.app.ui.theme.motion.animatedComposable
-import com.whale.app.ui.theme.motion.materialSharedAxisXIn
-import com.whale.app.ui.theme.motion.materialSharedAxisXOut
+import com.whale.app.ui.theme.motion.pagePopEnter
+import com.whale.app.ui.theme.motion.pagePopExit
 
 @Composable
 fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
@@ -49,9 +48,9 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
             navController = navController,
             startDestination = DownloadRoute,
             modifier = Modifier.fillMaxSize(),
-            // The back gesture uses the same slide as the back arrow; the library default scales the page to 0.7.
-            predictivePopEnterTransition = { _ -> materialSharedAxisXIn(initialOffsetX = { w -> -(w * OFFSET).toInt() * direction }) },
-            predictivePopExitTransition = { _ -> materialSharedAxisXOut(targetOffsetX = { w -> (w * OFFSET).toInt() * direction }) },
+            // The back gesture runs the same motion as the back arrow (the library default would shrink the page to 0.7).
+            predictivePopEnterTransition = { _ -> pagePopEnter(direction) },
+            predictivePopExitTransition = { _ -> pagePopExit(direction) },
         ) {
             animatedComposable<DownloadRoute>(direction) {
                 DownloadScreen(
