@@ -21,12 +21,20 @@ import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
+import com.whale.app.ui.feature.settings.pages.CookiesPage
+import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
+import com.whale.app.ui.feature.settings.pages.GeneralPage
+import com.whale.app.ui.feature.settings.pages.InteractionPage
+import com.whale.app.ui.feature.settings.pages.NetworkPage
+import com.whale.app.ui.feature.settings.pages.SubtitlePage
+import com.whale.app.ui.navigation.CookiesRoute
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
 import com.whale.app.ui.navigation.FormatRoute
 import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
+import com.whale.app.ui.navigation.SubtitleSettingsRoute
 import com.whale.app.ui.theme.motion.animatedComposable
 import com.whale.app.ui.theme.motion.pagePopEnter
 import com.whale.app.ui.theme.motion.pagePopExit
@@ -78,11 +86,24 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                 )
             }
             animatedComposable<SettingsCategoryRoute>(direction) { entry ->
-                SettingsScreen(
-                    category = SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().name),
-                    onNavigateBack = back,
-                )
+                val category = SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().name)
+                when (category) {
+                    SettingsCategory.General -> GeneralPage(onNavigateBack = back)
+                    SettingsCategory.Format -> FormatSettingsPage(
+                        onNavigateBack = back,
+                        onOpenSubtitles = { navController.navigate(SubtitleSettingsRoute) { launchSingleTop = true } },
+                    )
+                    SettingsCategory.Network -> NetworkPage(
+                        onNavigateBack = back,
+                        onOpenCookies = { navController.navigate(CookiesRoute) { launchSingleTop = true } },
+                    )
+                    SettingsCategory.Interaction -> InteractionPage(onNavigateBack = back)
+                    SettingsCategory.Directory, SettingsCategory.Commands, SettingsCategory.Appearance, SettingsCategory.About ->
+                        SettingsScreen(category = category, onNavigateBack = back)
+                }
             }
+            animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
+            animatedComposable<CookiesRoute>(direction) { CookiesPage(onNavigateBack = back) }
         }
     }
 }

@@ -52,6 +52,7 @@ fun TaskCard(
     onOpen: () -> Unit,
     onCopyError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showThumbnail: Boolean = true,
 ) {
     val state = task.state
     val canOpen = state is DownloadState.Completed
@@ -63,7 +64,7 @@ fun TaskCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Thumbnail(task)
+        if (showThumbnail) Thumbnail(task)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = task.title,
