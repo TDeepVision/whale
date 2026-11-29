@@ -27,6 +27,9 @@ data object SubtitleSettingsRoute
 data object CookiesRoute
 
 @Serializable
+data class CookieWebViewRoute(val url: String)
+
+@Serializable
 data object DarkThemeRoute
 
 @Serializable
