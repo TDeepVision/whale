@@ -22,6 +22,7 @@ import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
 import com.whale.app.ui.feature.settings.pages.CommandTemplatesPage
+import com.whale.app.ui.feature.settings.pages.CookieWebViewPage
 import com.whale.app.ui.feature.settings.pages.CookiesPage
 import com.whale.app.ui.feature.settings.pages.DirectoryPage
 import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
@@ -30,6 +31,7 @@ import com.whale.app.ui.feature.settings.pages.InteractionPage
 import com.whale.app.ui.feature.settings.pages.NetworkPage
 import com.whale.app.ui.feature.settings.pages.SubtitlePage
 import com.whale.app.ui.feature.settings.pages.TemplateEditPage
+import com.whale.app.ui.navigation.CookieWebViewRoute
 import com.whale.app.ui.navigation.CookiesRoute
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
@@ -120,7 +122,20 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                 )
             }
             animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
-            animatedComposable<CookiesRoute>(direction) { CookiesPage(onNavigateBack = back) }
+            animatedComposable<CookiesRoute>(direction) {
+                CookiesPage(
+                    onNavigateBack = back,
+                    onOpenWebView = { url ->
+                        navController.navigate(CookieWebViewRoute(url)) { launchSingleTop = true }
+                    },
+                )
+            }
+            animatedComposable<CookieWebViewRoute>(direction) { entry ->
+                CookieWebViewPage(
+                    url = entry.toRoute<CookieWebViewRoute>().url,
+                    onNavigateBack = back,
+                )
+            }
         }
     }
 }
