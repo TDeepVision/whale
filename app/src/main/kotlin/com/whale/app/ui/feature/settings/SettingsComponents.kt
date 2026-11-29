@@ -1,24 +1,17 @@
 package com.whale.app.ui.feature.settings
 
-import androidx.compose.foundation.clickable
-import com.whale.app.ui.theme.pressScale
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +25,10 @@ import androidx.compose.ui.unit.dp
 import com.whale.app.R
 import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.VideoResolutionPreference
+import com.whale.app.ui.feature.settings.components.MultiChoiceDialog
+import com.whale.app.ui.feature.settings.components.SingleChoiceDialog
+import com.whale.app.ui.feature.settings.components.TextInputDialog
+import com.whale.app.ui.theme.pressScale
 
 /** The resolution choices, shared by settings and the configure sheet. */
 val ResolutionOptions: List<Pair<VideoResolutionPreference, Int>> = listOf(
@@ -87,29 +84,13 @@ fun SwitchRow(titleRes: Int, checked: Boolean, onChange: (Boolean) -> Unit, subt
 /** Radio options in a dialog; picking one calls [onSelect] and closes it. */
 @Composable
 fun <T> ChoiceDialog(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSelect: (T) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes)) },
-        text = {
-            Column {
-                options.forEach { (value, labelRes) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(selected = value == current, role = Role.RadioButton) {
-                                onSelect(value)
-                                onDismiss()
-                            }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = value == current, onClick = null)
-                        Text(stringResource(labelRes), modifier = Modifier.padding(start = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    SingleChoiceDialog(
+        title = stringResource(titleRes),
+        icon = null,
+        current = current,
+        options = options.map { (value, labelRes) -> value to stringResource(labelRes) },
+        onSelect = onSelect,
+        onDismiss = onDismiss,
     )
 }
 
@@ -120,7 +101,14 @@ fun <T> ChoiceRow(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSele
     val currentLabel = options.firstOrNull { it.first == current }?.second
     ValueRow(titleRes, currentLabel?.let { stringResource(it) }.orEmpty()) { open = true }
     if (open) {
-        ChoiceDialog(titleRes, current, options, onSelect, onDismiss = { open = false })
+        SingleChoiceDialog(
+            title = stringResource(titleRes),
+            icon = null,
+            current = current,
+            options = options.map { (value, labelRes) -> value to stringResource(labelRes) },
+            onSelect = onSelect,
+            onDismiss = { open = false },
+        )
     }
 }
 
@@ -130,15 +118,14 @@ fun TextRow(titleRes: Int, value: String, onChange: (String) -> Unit, placeholde
     var open by remember { mutableStateOf(false) }
     ValueRow(titleRes, value.ifEmpty { placeholder }) { open = true }
     if (open) {
-        var draft by remember { mutableStateOf(value) }
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(titleRes)) },
-            text = { OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = {
-                TextButton(onClick = { onChange(draft.trim()); open = false }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) } },
+        TextInputDialog(
+            title = stringResource(titleRes),
+            icon = null,
+            initial = value,
+            label = null,
+            placeholder = placeholder,
+            onConfirm = { onChange(it.trim()) },
+            onDismiss = { open = false },
         )
     }
 }
@@ -169,34 +156,14 @@ fun <T> MultiChoiceRow(
     var open by remember { mutableStateOf(false) }
     ValueRow(titleRes, summary) { open = true }
     if (open) {
-        var draft by remember { mutableStateOf(selected) }
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(titleRes)) },
-            text = {
-                Column {
-                    options.forEach { (value, labelRes) ->
-                        val checked = value in draft
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .toggleable(value = checked, role = Role.Checkbox) { draft = if (it) draft + value else draft - value }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Text(stringResource(labelRes), modifier = Modifier.padding(start = 12.dp))
-                        }
-                    }
-                    TextButton(onClick = { onReset(); open = false }) { Text(stringResource(R.string.action_reset_default)) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = draft.isNotEmpty(), onClick = { onConfirm(draft); open = false }) {
-                    Text(stringResource(R.string.action_save))
-                }
-            },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) } },
+        MultiChoiceDialog(
+            title = stringResource(titleRes),
+            icon = null,
+            selected = selected,
+            options = options.map { (value, labelRes) -> value to stringResource(labelRes) },
+            onConfirm = onConfirm,
+            onReset = onReset,
+            onDismiss = { open = false },
         )
     }
 }

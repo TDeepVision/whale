@@ -7,7 +7,7 @@ class SettingsCategoryTest {
     @Test
     fun eightCategoriesInOrder() {
         assertEquals(
-            listOf("General", "Download", "Storage", "Format", "Subtitles", "Network", "Appearance", "About"),
+            listOf("General", "Directory", "Format", "Network", "Commands", "Appearance", "Interaction", "About"),
             SettingsCategory.entries.map { it.name },
         )
     }

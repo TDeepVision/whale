@@ -7,36 +7,20 @@ import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.documentfile.provider.DocumentFile
@@ -56,12 +40,10 @@ import com.whale.app.domain.model.SubtitleConversion
 import com.whale.app.domain.model.VideoCodecPreference
 import com.whale.app.domain.model.YtDlpChannel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    category: SettingsCategory?,
+    category: SettingsCategory,
     onNavigateBack: () -> Unit,
-    onOpenCategory: (SettingsCategory) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -78,48 +60,21 @@ fun SettingsScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeTopAppBar(
-                title = { Text(stringResource(category?.titleRes ?: R.string.screen_settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = innerPadding) {
-            if (category == null) {
-                items(SettingsCategory.entries) { CategoryItem(it) { onOpenCategory(it) } }
-            } else {
-                when (category) {
-                    SettingsCategory.General -> generalRows(state, a, d, viewModel)
-                    SettingsCategory.Download -> downloadRows(d, viewModel)
-                    SettingsCategory.Storage -> storageRows(context, d, folderPicker, viewModel)
-                    SettingsCategory.Format -> formatRows(d, viewModel)
-                    SettingsCategory.Subtitles -> subtitlesRows(d, viewModel)
-                    SettingsCategory.Network -> networkRows(d, viewModel)
-                    SettingsCategory.Appearance -> appearanceRows(a, viewModel)
-                    SettingsCategory.About -> aboutRows()
-                }
+    SettingsPageScaffold(title = stringResource(category.titleRes), onNavigateBack = onNavigateBack) {
+        when (category) {
+            SettingsCategory.General -> generalRows(state, a, d, viewModel)
+            SettingsCategory.Directory -> {
+                storageRows(context, d, folderPicker, viewModel)
+                downloadRows(d, viewModel)
             }
-        }
-    }
-}
-
-@Composable
-private fun CategoryItem(category: SettingsCategory, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(category.icon, null, Modifier.padding(end = 16.dp).size(24.dp), tint = MaterialTheme.colorScheme.secondary)
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(category.titleRes), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(category.descriptionRes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SettingsCategory.Format -> {
+                formatRows(d, viewModel)
+                subtitlesRows(d, viewModel)
+            }
+            SettingsCategory.Network -> networkRows(d, viewModel)
+            SettingsCategory.Appearance -> appearanceRows(a, viewModel)
+            SettingsCategory.About -> aboutRows()
+            SettingsCategory.Commands, SettingsCategory.Interaction -> Unit
         }
     }
 }
