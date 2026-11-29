@@ -32,6 +32,8 @@ data class AppSettings(
     /** Pure black surfaces in dark theme. */
     val highContrast: Boolean = false,
     val selectedTemplateId: Long = 0L,
+    /** Run the selected custom yt-dlp command template instead of the normal download. */
+    val customCommandEnabled: Boolean = false,
     /** Do not show thumbnails in the download queue. */
     val disablePreview: Boolean = false,
     /** Allow picking clips in the format selection page. */

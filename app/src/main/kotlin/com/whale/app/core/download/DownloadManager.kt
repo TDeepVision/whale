@@ -199,6 +199,7 @@ class DownloadManager @Inject constructor(
 
     private suspend fun runTask(taskId: String) {
         val request = _tasks.value.firstOrNull { it.id == taskId }?.request ?: return
+        request.options.commandTemplate?.let { return runCustomCommand(taskId, request, it) }
         val settings = request.settings
         if (request.direct == null && request.info == null && request.options.playlistItem == 0) {
             setState(taskId, DownloadState.FetchingInfo)
@@ -229,15 +230,7 @@ class DownloadManager @Inject constructor(
 
         PerfLog.since("task: ready to download", taskStart)
         setState(taskId, DownloadState.Running(0f, ""))
-        var lastEmit = 0L
-        val onProgress = { percent: Float, line: String ->
-            // yt-dlp prints many lines per second; the UI only needs a few updates per second.
-            val now = PerfLog.now()
-            if (now - lastEmit >= PROGRESS_INTERVAL_MILLIS) {
-                lastEmit = now
-                setState(taskId, DownloadState.Running(percent, line))
-            }
-        }
+        val onProgress = progressReporter(taskId)
         val downloadStart = PerfLog.now()
         var result = client.download(plan, taskId, onProgress)
         PerfLog.since("task: yt-dlp download + postprocessing", downloadStart)
@@ -262,6 +255,39 @@ class DownloadManager @Inject constructor(
         if (!settings.privateMode) recordHistory(info, request, files)
         storage.cleanup(taskId)
         setState(taskId, DownloadState.Completed(files))
+    }
+
+    /** Runs a user-supplied command template and exports its staging folder. No history row is added. */
+    private suspend fun runCustomCommand(taskId: String, request: DownloadRequest, template: String) {
+        val env = storage.environment(taskId, device.av1HardwareDecoding)
+        val args = YtDlpCommandBuilder.customCommandPlan(request.url, template, env)
+            .getOrElse { return fail(taskId, FailureKind.Generic, it) }
+        setState(taskId, DownloadState.Running(0f, ""))
+        client.runCommand(listOf(request.url), args, taskId, progressReporter(taskId))
+            .getOrElse { return fail(taskId, FailureKind.Generic, it) }
+
+        val settings = request.settings.copy(
+            sdCardEnabled = false,
+            videoFolderUri = request.settings.customCommandFolderUri.ifEmpty { request.settings.videoFolderUri },
+            privateDirectory = false,
+            privateMode = false,
+        )
+        val files = exporter.export(storage.stagingDir(taskId), isAudio = false, settings = settings)
+            .getOrElse { return fail(taskId, FailureKind.Storage, it) }
+        storage.cleanup(taskId)
+        setState(taskId, DownloadState.Completed(files))
+    }
+
+    /** yt-dlp prints many lines per second; the UI only needs a few updates per second. */
+    private fun progressReporter(taskId: String): (Float, String) -> Unit {
+        var lastEmit = 0L
+        return { percent, line ->
+            val now = PerfLog.now()
+            if (now - lastEmit >= PROGRESS_INTERVAL_MILLIS) {
+                lastEmit = now
+                setState(taskId, DownloadState.Running(percent, line))
+            }
+        }
     }
 
     private fun markDirect(taskId: String, direct: DirectInfo) = _tasks.update { list ->

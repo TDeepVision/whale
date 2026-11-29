@@ -391,4 +391,29 @@
     <string name="pref_edit_file">Edit file</string>
     <string name="pref_invalid_input">Invalid input</string>
     <string name="pref_confirm">Confirm</string>
+
+    <string name="pref_use_custom_command">Use custom command</string>
+    <string name="pref_custom_command_template">Command template</string>
+    <string name="pref_edit_template_desc">Output path and URL will be added by the app.</string>
+    <string name="pref_new_template">New template</string>
+    <string name="pref_template_label">Label</string>
+    <string name="pref_edit">Edit</string>
+    <string name="pref_edit_template">Edit \"%1$s\"</string>
+    <string name="pref_remove">Remove</string>
+    <string name="pref_remove_template">Remove?</string>
+    <string name="pref_remove_multiple_templates_msg">Remove %1$s from command templates for good?</string>
+    <string name="pref_template_exported">Exported %1$d template(s)</string>
+    <string name="pref_template_imported">Imported %1$d template(s)</string>
+    <string name="pref_export_to_clipboard">Export to clipboard</string>
+    <string name="pref_import_from_clipboard">Import from clipboard</string>
+    <string name="pref_how_does_it_work">How does it work?</string>
+    <string name="pref_custom_command_usage_msg">yt-dlp is a powerful command-line tool for downloading videos. Whale makes it easier to use yt-dlp by providing an intuitive GUI, presets for common commands, and other additional features.\n\nFor advanced usage of yt-dlp, Whale allows you to create, save and execute custom command templates directly, just like in a terminal.\n\nWhen using custom commands, most of the GUI options and features would be disabled.</string>
+    <string name="pref_learn_more">Learn more</string>
+    <string name="pref_custom_command_enabled_hint">Some options are unavailable when using custom command</string>
+    <string name="pref_selected_item_count">%1$d selected</string>
+    <string name="pref_show_more_actions">Show more actions</string>
+    <plurals name="pref_item_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
 </resources>
