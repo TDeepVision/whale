@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun QueueScreen(onNavigateBack: () -> Unit, viewModel: QueueViewModel = hiltViewModel()) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val showThumbnail by viewModel.showThumbnail.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -106,6 +107,7 @@ fun QueueScreen(onNavigateBack: () -> Unit, viewModel: QueueViewModel = hiltView
                         onOpen = { open(task) },
                         onCopyError = copyError,
                         modifier = Modifier.animateItem(),
+                        showThumbnail = showThumbnail,
                     )
                 }
             }

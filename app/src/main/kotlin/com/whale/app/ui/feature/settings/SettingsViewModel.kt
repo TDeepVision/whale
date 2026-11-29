@@ -1,7 +1,9 @@
 package com.whale.app.ui.feature.settings
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.whale.app.core.download.DownloadStorage
 import com.whale.app.core.ytdlp.YtDlpClient
 import com.whale.app.core.ytdlp.YtDlpUpdateResult
 import com.whale.app.core.ytdlp.YtDlpUpdater
@@ -9,6 +11,7 @@ import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.domain.model.AppSettings
 import com.whale.app.domain.model.DownloadSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +19,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 sealed interface UpdateStatus {
@@ -38,6 +43,7 @@ class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val client: YtDlpClient,
     private val updater: YtDlpUpdater,
+    private val storage: DownloadStorage,
 ) : ViewModel() {
 
     private val extra = MutableStateFlow(ExtraState())
@@ -79,9 +85,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Content of the yt-dlp download archive; a missing file reads as empty. */
+    suspend fun readArchive(): String = withContext(Dispatchers.IO) { storage.readArchive().orEmpty() }
+
+    fun saveArchive(text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                File(storage.environment(ARCHIVE_TASK_ID, false).archiveFile).writeText(text)
+            }.onFailure { Log.w(TAG, "Could not save the download archive", it) }
+        }
+    }
+
     private data class ExtraState(val version: String? = null, val status: UpdateStatus = UpdateStatus.Idle)
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+        const val ARCHIVE_TASK_ID = "settings"
+        const val TAG = "SettingsViewModel"
     }
 }

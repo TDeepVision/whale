@@ -356,4 +356,25 @@
     <string name="pref_auto_update">Auto update</string>
     <string name="pref_check_for_updates_desc">Automatically check for the latest version on GitHub</string>
     <string name="pref_version">Version</string>
+    <string name="pref_download_notification_desc">"Notify of downloaded files and progress"</string>
+    <string name="pref_download_subtitles">Download subtitles</string>
+    <string name="pref_subtitle_language">Subtitle languages</string>
+    <string name="pref_convert_subtitle">Convert subtitles</string>
+    <string name="pref_auto_subtitle">Automatic captions</string>
+    <string name="pref_auto_subtitle_desc">Download auto-generated captions</string>
+    <string name="pref_auto_translated_subtitles">Auto-translated subtitles</string>
+    <string name="pref_embed_subtitles">Embed subtitles</string>
+    <string name="pref_embed_subtitles_desc">Embed soft-subs into videos if available</string>
+    <string name="pref_keep_subtitle_files">Keep subtitle files</string>
+    <string name="pref_embed_subtitles_mkv_msg">To embed soft subtitles, videos will be remuxed into mkv container. You can use VLC Media Player or other compatible apps to watch videos with soft subtitles.</string>
+    <string name="pref_subtitle_sponsorblock">Subtitles may be mistimed when removing SponsorBlock segments.</string>
+    <string name="pref_enable_experimental_feature">Enable experimental feature?</string>
+    <string name="pref_clip_video_dialog_msg">Downloads using this feature will be delegated to FFmpeg to download selected sections of the video, this feature is still experimental and the cutting will not be completely accurate, not all formats support this feature and you may experience slower download speeds.</string>
+    <string name="pref_merge_audiostream_desc">Allow multiple audio streams to be merged into a single file</string>
+    <string name="pref_update_channel">Update channel</string>
+    <string name="pref_update">Update</string>
+    <string name="pref_done">Done</string>
+    <string name="pref_edit_file">Edit file</string>
+    <string name="pref_invalid_input">Invalid input</string>
+    <string name="pref_confirm">Confirm</string>
 </resources>

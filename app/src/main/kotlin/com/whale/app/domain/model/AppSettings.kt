@@ -32,6 +32,12 @@ data class AppSettings(
     /** Pure black surfaces in dark theme. */
     val highContrast: Boolean = false,
     val selectedTemplateId: Long = 0L,
+    /** Do not show thumbnails in the download queue. */
+    val disablePreview: Boolean = false,
+    /** Allow picking clips in the format selection page. */
+    val videoClip: Boolean = false,
+    /** Allow merging multiple audio streams into one file. */
+    val mergeAudioStream: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_SEED_COLOR: Int = 0xFFA3D48D.toInt()

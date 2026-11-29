@@ -364,4 +364,25 @@
     <string name="pref_auto_update">التحديث التلقائي</string>
     <string name="pref_check_for_updates_desc">تحقق تلقائياً من احدث اصدار متوفر على Github</string>
     <string name="pref_version">الإصدار</string>
+    <string name="pref_download_notification_desc">إشعار بالملفات التي تم تنزيلها ومستوى التقدم</string>
+    <string name="pref_download_subtitles">تنزيل الترجمات</string>
+    <string name="pref_subtitle_language">لغات الترجمة</string>
+    <string name="pref_convert_subtitle">تحويل الترجمة</string>
+    <string name="pref_auto_subtitle">الترجمة التلقائية</string>
+    <string name="pref_auto_subtitle_desc">سيقوم هذا الخيار بتحميل الترجمة التلقائية ان توفرت من المصدر</string>
+    <string name="pref_auto_translated_subtitles">الترجمة التلقائية</string>
+    <string name="pref_embed_subtitles">دمج الترجمة</string>
+    <string name="pref_embed_subtitles_desc">تضمين الترجمة المقدمة في الفيديوهات إذا كانت متوفرة</string>
+    <string name="pref_keep_subtitle_files">حفظ ملفات الترجمة</string>
+    <string name="pref_embed_subtitles_mkv_msg">لتضمين الترجمات، سيتم إعادة صاغية مقاطع الفيديو بصيغة mkv. يمكنك استخدام مشغل VLC أو تطبيقات متوافقة أخرى لمشاهدة مقاطع الفيديو مع الترجمة المضمنة.</string>
+    <string name="pref_subtitle_sponsorblock">قد يتم توقيت الترجمة بشكل غير صحيح عند إزالة مقاطع SponsorBlock.</string>
+    <string name="pref_enable_experimental_feature">تفعيل الميزة التجريبية؟</string>
+    <string name="pref_clip_video_dialog_msg">سيتم تفويض التنزيلات باستخدام هذه الميزة إلى FFmpeg لتنزيل أقسام محددة من الفيديو، لا تزال هذه الميزة تجريبية ولن يكون القطع دقيقًا تمامًا، بالإضافة إلى ان هذه الميزة لا تدعم جميع التنسيقات وقد تواجه سرعات تنزيل أبطأ.</string>
+    <string name="pref_merge_audiostream_desc">السماح بدمج بث صوتي متعدد في ملف واحد</string>
+    <string name="pref_update_channel">قناة التحديث</string>
+    <string name="pref_update">تحديث</string>
+    <string name="pref_done">تم</string>
+    <string name="pref_edit_file">تعديل الملف</string>
+    <string name="pref_invalid_input">إدخال غير صالح</string>
+    <string name="pref_confirm">نعم</string>
 </resources>
