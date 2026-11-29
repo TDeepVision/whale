@@ -19,3 +19,21 @@ data object SettingsRoute
 
 @Serializable
 data class SettingsCategoryRoute(val name: String)
+
+@Serializable
+data object SubtitleSettingsRoute
+
+@Serializable
+data object CookiesRoute
+
+@Serializable
+data object DarkThemeRoute
+
+@Serializable
+data object LanguagesRoute
+
+@Serializable
+data object CommandTemplatesRoute
+
+@Serializable
+data class TemplateEditRoute(val id: Long)

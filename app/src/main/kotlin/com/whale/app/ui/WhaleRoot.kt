@@ -19,6 +19,7 @@ import com.whale.app.ui.feature.download.FormatPage
 import com.whale.app.ui.feature.downloads.DownloadsScreen
 import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsCategory
+import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
@@ -71,8 +72,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
             animatedComposable<QueueRoute>(direction) { QueueScreen(onNavigateBack = back) }
             animatedComposable<DownloadsRoute>(direction) { DownloadsScreen(onNavigateBack = back) }
             animatedComposable<SettingsRoute>(direction) {
-                SettingsScreen(
-                    category = null,
+                SettingsRootPage(
                     onNavigateBack = back,
                     onOpenCategory = { navController.navigate(SettingsCategoryRoute(it.name)) { launchSingleTop = true } },
                 )
