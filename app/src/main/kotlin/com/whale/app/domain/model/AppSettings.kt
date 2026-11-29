@@ -23,9 +23,18 @@ data class AppSettings(
     val ytDlpChannel: YtDlpChannel = YtDlpChannel.Nightly,
     val ytDlpUpdateIntervalMillis: Long = WEEK_MILLIS,
     val ytDlpLastUpdateMillis: Long = 0L,
+    /** Seed color (ARGB) for the generated theme. Seal's default. */
+    val seedColor: Int = DEFAULT_SEED_COLOR,
+    /** Index into [com.whale.app.ui.theme.PaletteStyles]. */
+    val paletteStyleIndex: Int = 0,
+    /** Use the wallpaper colors (Android 12+). */
+    val dynamicColor: Boolean = true,
+    /** Pure black surfaces in dark theme. */
+    val highContrast: Boolean = false,
     val selectedTemplateId: Long = 0L,
 ) {
     companion object {
+        const val DEFAULT_SEED_COLOR: Int = 0xFFA3D48D.toInt()
         const val DAY_MILLIS = 86_400_000L
         const val WEEK_MILLIS = DAY_MILLIS * 7
         const val MONTH_MILLIS = DAY_MILLIS * 30

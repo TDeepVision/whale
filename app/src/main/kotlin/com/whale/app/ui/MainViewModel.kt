@@ -11,9 +11,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
+data class ThemeState(
+    val darkTheme: DarkThemeMode,
+    val seedColor: Int,
+    val paletteStyleIndex: Int,
+    val dynamicColor: Boolean,
+    val highContrast: Boolean,
+)
+
 @HiltViewModel
 class MainViewModel @Inject constructor(repository: SettingsRepository) : ViewModel() {
-    val darkTheme: StateFlow<DarkThemeMode> = repository.appSettings
-        .map { it.darkTheme }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DarkThemeMode.FollowSystem)
+    /** `null` until the stored settings have been read. */
+    val theme: StateFlow<ThemeState?> = repository.appSettings
+        .map { ThemeState(it.darkTheme, it.seedColor, it.paletteStyleIndex, it.dynamicColor, it.highContrast) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }

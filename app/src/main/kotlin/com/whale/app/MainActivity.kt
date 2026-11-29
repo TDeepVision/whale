@@ -29,12 +29,14 @@ class MainActivity : AppCompatActivity() {
     private var sharedUrl by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // Hold the splash until the stored theme is known, so the first frame never shows defaults.
+        installSplashScreen().setKeepOnScreenCondition { viewModel.theme.value == null }
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) sharedUrl = extractSharedUrl(intent)
         setContent {
-            val mode by viewModel.darkTheme.collectAsStateWithLifecycle()
-            val dark = when (mode) {
+            val theme by viewModel.theme.collectAsStateWithLifecycle()
+            val t = theme ?: return@setContent
+            val dark = when (t.darkTheme) {
                 DarkThemeMode.FollowSystem -> isSystemInDarkTheme()
                 DarkThemeMode.Light -> false
                 DarkThemeMode.Dark -> true
@@ -47,7 +49,13 @@ class MainActivity : AppCompatActivity() {
                 )
                 onDispose {}
             }
-            WhaleTheme(darkTheme = dark) {
+            WhaleTheme(
+                darkTheme = dark,
+                seedColor = t.seedColor,
+                paletteStyleIndex = t.paletteStyleIndex,
+                dynamicColor = t.dynamicColor,
+                highContrast = t.highContrast,
+            ) {
                 WhaleRoot(sharedUrl = sharedUrl, onSharedUrlConsumed = { sharedUrl = null })
             }
         }
