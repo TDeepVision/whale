@@ -179,13 +179,6 @@
     <string name="folder_default">Downloads/Whale (الافتراضي)</string>
     <string name="folder_unavailable">المجلد لم يعد متاحاً</string>
     <string name="folder_reset">استخدام المجلد الافتراضي</string>
-    <string name="setting_dark_theme">السمة</string>
-    <string name="theme_system">اتباع النظام</string>
-    <string name="theme_light">فاتحة</string>
-    <string name="theme_dark">داكنة</string>
-    <string name="setting_language">اللغة</string>
-    <string name="language_arabic">العربية</string>
-    <string name="language_english">English</string>
     <string name="settings_ytdlp">yt-dlp</string>
     <string name="setting_ytdlp_version">الإصدار</string>
     <string name="ytdlp_loading">جارٍ التحميل…</string>
@@ -380,6 +373,13 @@
     <string name="pref_language">لغة العرض</string>
     <string name="pref_video_title_sample_text">نص نموذجي لعنوان الفيديو</string>
     <string name="pref_video_creator_sample_text">نص نموذجي لمنشئ الفيديو</string>
+    <string name="pref_on">تشغيل</string>
+    <string name="pref_off">إيقاف</string>
+    <string name="pref_additional_settings">إعدادات إضافية</string>
+    <string name="pref_high_contrast">مظهر داكن عالي التباين</string>
+    <string name="pref_suggested">موصى به</string>
+    <string name="pref_all_languages">كل اللغات</string>
+    <string name="pref_system_settings">إعدادات النظام</string>
     <string name="pref_readme">README</string>
     <string name="pref_readme_desc">انظُر لمستودع برمجيات GitHub و إقرأني</string>
     <string name="pref_release">أحدث إصدار</string>

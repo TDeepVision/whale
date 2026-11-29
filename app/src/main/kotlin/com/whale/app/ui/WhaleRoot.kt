@@ -21,21 +21,26 @@ import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
+import com.whale.app.ui.feature.settings.pages.AppearancePage
 import com.whale.app.ui.feature.settings.pages.CommandTemplatesPage
 import com.whale.app.ui.feature.settings.pages.CookieWebViewPage
 import com.whale.app.ui.feature.settings.pages.CookiesPage
+import com.whale.app.ui.feature.settings.pages.DarkThemePage
 import com.whale.app.ui.feature.settings.pages.DirectoryPage
 import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
 import com.whale.app.ui.feature.settings.pages.GeneralPage
 import com.whale.app.ui.feature.settings.pages.InteractionPage
+import com.whale.app.ui.feature.settings.pages.LanguagesPage
 import com.whale.app.ui.feature.settings.pages.NetworkPage
 import com.whale.app.ui.feature.settings.pages.SubtitlePage
 import com.whale.app.ui.feature.settings.pages.TemplateEditPage
 import com.whale.app.ui.navigation.CookieWebViewRoute
 import com.whale.app.ui.navigation.CookiesRoute
+import com.whale.app.ui.navigation.DarkThemeRoute
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
 import com.whale.app.ui.navigation.FormatRoute
+import com.whale.app.ui.navigation.LanguagesRoute
 import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
@@ -111,8 +116,17 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                             navController.navigate(TemplateEditRoute(id)) { launchSingleTop = true }
                         },
                     )
-                    SettingsCategory.Appearance, SettingsCategory.About ->
-                        SettingsScreen(category = category, onNavigateBack = back)
+                    SettingsCategory.Appearance ->
+                        AppearancePage(
+                            onNavigateBack = back,
+                            onOpenDarkTheme = {
+                                navController.navigate(DarkThemeRoute) { launchSingleTop = true }
+                            },
+                            onOpenLanguages = {
+                                navController.navigate(LanguagesRoute) { launchSingleTop = true }
+                            },
+                        )
+                    SettingsCategory.About -> SettingsScreen(category = category, onNavigateBack = back)
                 }
             }
             animatedComposable<TemplateEditRoute>(direction) { entry ->
@@ -122,6 +136,8 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                 )
             }
             animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
+            animatedComposable<DarkThemeRoute>(direction) { DarkThemePage(onNavigateBack = back) }
+            animatedComposable<LanguagesRoute>(direction) { LanguagesPage(onNavigateBack = back) }
             animatedComposable<CookiesRoute>(direction) {
                 CookiesPage(
                     onNavigateBack = back,
