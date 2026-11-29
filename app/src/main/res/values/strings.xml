@@ -175,13 +175,6 @@
     <string name="folder_default">Downloads/Whale (default)</string>
     <string name="folder_unavailable">Folder no longer available</string>
     <string name="folder_reset">Use the default folder</string>
-    <string name="setting_dark_theme">Theme</string>
-    <string name="theme_system">Follow system</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_dark">Dark</string>
-    <string name="setting_language">Language</string>
-    <string name="language_arabic">العربية</string>
-    <string name="language_english">English</string>
     <string name="settings_ytdlp">yt-dlp</string>
     <string name="setting_ytdlp_version">Version</string>
     <string name="ytdlp_loading">Loading…</string>
@@ -372,6 +365,13 @@
     <string name="pref_language">Display language</string>
     <string name="pref_video_title_sample_text">Video title sample text</string>
     <string name="pref_video_creator_sample_text">Video creator sample text</string>
+    <string name="pref_on">On</string>
+    <string name="pref_off">Off</string>
+    <string name="pref_additional_settings">Additional settings</string>
+    <string name="pref_high_contrast">High contrast dark theme</string>
+    <string name="pref_suggested">Suggested</string>
+    <string name="pref_all_languages">All languages</string>
+    <string name="pref_system_settings">System settings</string>
     <string name="pref_readme">README</string>
     <string name="pref_readme_desc">Check the GitHub repository and the README</string>
     <string name="pref_release">Latest release</string>
