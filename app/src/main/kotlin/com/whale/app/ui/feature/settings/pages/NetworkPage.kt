@@ -34,6 +34,7 @@ import com.whale.app.R
 import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.ui.feature.settings.SettingsPageScaffold
 import com.whale.app.ui.feature.settings.SettingsViewModel
+import com.whale.app.ui.feature.settings.components.PreferenceInfo
 import com.whale.app.ui.feature.settings.components.PreferenceItem
 import com.whale.app.ui.feature.settings.components.PreferenceSubtitle
 import com.whale.app.ui.feature.settings.components.PreferenceSwitch
@@ -56,6 +57,7 @@ fun NetworkPage(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
+    val a = state.app
 
     var showRateLimit by remember { mutableStateOf(false) }
     var showProxy by remember { mutableStateOf(false) }
@@ -63,6 +65,9 @@ fun NetworkPage(
     val invalidInput = stringResource(R.string.pref_invalid_input)
 
     SettingsPageScaffold(stringResource(R.string.pref_network), onNavigateBack) {
+        if (a.customCommandEnabled) {
+            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+        }
         item { PreferenceSubtitle(stringResource(R.string.pref_general)) }
         item {
             PreferenceSwitchWithDivider(

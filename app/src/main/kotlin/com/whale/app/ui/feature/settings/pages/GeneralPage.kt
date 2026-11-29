@@ -97,6 +97,9 @@ fun GeneralPage(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hiltV
     }
 
     SettingsPageScaffold(stringResource(R.string.pref_general_settings), onNavigateBack) {
+        if (a.customCommandEnabled) {
+            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+        }
         item {
             PreferenceItem(
                 title = stringResource(R.string.pref_ytdlp_update_action),

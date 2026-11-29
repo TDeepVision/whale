@@ -43,6 +43,9 @@ object YtDlpCommandBuilder {
         """--ppa "ffmpeg: -c:v mjpeg -vf crop=\"'if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'\"""""
     private const val SOCKET_TIMEOUT_SECONDS = "5"
     private const val MAX_RATE_KBPS_LIMIT = 1_000_000
+    private const val EMPTY_TEMPLATE_MESSAGE =
+        "The custom command template is empty. Edit it in Settings > Custom command."
+    private val YT_DLP_NAMES = setOf("yt-dlp", "yt_dlp", "youtube-dl")
 
     /** Arguments for `--dump-single-json` on a playlist URL (flat listing, no format resolution). */
     fun playlistInfoArgs(settings: DownloadSettings, env: DownloadEnvironment): List<String> =
@@ -323,6 +326,111 @@ object YtDlpCommandBuilder {
 
     private fun String.isNumberInRange(min: Int, max: Int): Boolean =
         toIntOrNull()?.let { it in min..max } == true
+
+    // ---- custom command templates -------------------------------------------------------------
+
+    /**
+     * Splits a custom command template into arguments shell-style: whitespace separates, quotes
+     * group, backslash escapes outside single quotes, and `#` at the start of a line is a comment.
+     * A leading yt-dlp/yt_dlp/youtube-dl token is dropped because the launcher already runs yt-dlp.
+     */
+    fun splitCommandLine(template: String): List<String> {
+        val args = mutableListOf<String>()
+        val current = StringBuilder()
+        var started = false
+        var quote: Char? = null
+        var escaped = false
+        var lineStart = true
+        var i = 0
+        while (i < template.length) {
+            val c = template[i]
+            if (quote == null && lineStart) {
+                if (c == '\n' || c == '\r') {
+                    i++
+                    continue
+                }
+                if (c.isWhitespace()) {
+                    i++
+                    continue
+                }
+                if (c == '#') {
+                    while (i < template.length && template[i] != '\n') i++
+                    continue
+                }
+                lineStart = false
+            }
+            if (escaped) {
+                current.append(c)
+                started = true
+                escaped = false
+                i++
+                continue
+            }
+            when (quote) {
+                '\'' -> {
+                    if (c == '\'') quote = null else current.append(c)
+                    started = true
+                }
+                '"' -> {
+                    when (c) {
+                        '"' -> quote = null
+                        '\\' -> escaped = true
+                        else -> current.append(c)
+                    }
+                    started = true
+                }
+                else -> when {
+                    c == '\\' -> {
+                        escaped = true
+                        started = true
+                    }
+                    c == '"' || c == '\'' -> {
+                        quote = c
+                        started = true
+                    }
+                    c.isWhitespace() -> {
+                        if (started) {
+                            args += current.toString()
+                            current.clear()
+                            started = false
+                        }
+                        if (c == '\n' || c == '\r') lineStart = true
+                    }
+                    else -> {
+                        current.append(c)
+                        started = true
+                    }
+                }
+            }
+            i++
+        }
+        if (started) args += current.toString()
+        return if (args.firstOrNull() in YT_DLP_NAMES) args.drop(1) else args
+    }
+
+    /**
+     * Arguments for running [template] against [url]. The URL itself is passed separately to the
+     * client. Paths and cache are appended unless the template sets its own `-P`/`--paths`.
+     */
+    fun customCommandPlan(url: String, template: String, env: DownloadEnvironment): Result<List<String>> {
+        val templateArgs = splitCommandLine(template)
+        if (templateArgs.isEmpty()) {
+            return Result.failure(IllegalArgumentException(EMPTY_TEMPLATE_MESSAGE))
+        }
+        val args = templateArgs.toMutableList()
+        val userSetsPaths = templateArgs.any {
+            it == "-P" || it == "--paths" || it.startsWith("--paths=")
+        }
+        if (!userSetsPaths) {
+            args += "-P"
+            args += env.stagingDir
+        }
+        args += "-P"
+        args += "temp:${env.tempDir}"
+        args += "--cache-dir"
+        args += env.cacheDir
+        return Result.success(args)
+    }
 
     // ---- tiny argument DSL --------------------------------------------------------------------
 

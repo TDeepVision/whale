@@ -31,6 +31,7 @@ import com.whale.app.R
 import com.whale.app.data.storage.displayPath
 import com.whale.app.ui.feature.settings.SettingsPageScaffold
 import com.whale.app.ui.feature.settings.SettingsViewModel
+import com.whale.app.ui.feature.settings.components.PreferenceInfo
 import com.whale.app.ui.feature.settings.components.PreferenceItem
 import com.whale.app.ui.feature.settings.components.PreferenceSubtitle
 import com.whale.app.ui.feature.settings.components.PreferenceSwitch
@@ -44,6 +45,7 @@ private enum class FolderTarget { Video, Audio, CustomCommand, SdCard }
 fun DirectoryPage(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
+    val a = state.app
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -95,6 +97,9 @@ fun DirectoryPage(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hil
         onNavigateBack = onNavigateBack,
         snackbarHostState = snackbarHostState,
     ) {
+        if (a.customCommandEnabled) {
+            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+        }
         item { PreferenceSubtitle(stringResource(R.string.pref_general_settings)) }
         item {
             PreferenceItem(

@@ -399,4 +399,33 @@
     <string name="pref_edit_file">تعديل الملف</string>
     <string name="pref_invalid_input">إدخال غير صالح</string>
     <string name="pref_confirm">نعم</string>
+
+    <string name="pref_use_custom_command">استخدام أمر مخصص</string>
+    <string name="pref_custom_command_template">قالب الأوامر</string>
+    <string name="pref_edit_template_desc">سيضيف التطبيق مسار الإخراج وعنوان الرابط.</string>
+    <string name="pref_new_template">قالب جديد</string>
+    <string name="pref_template_label">اسم القالب</string>
+    <string name="pref_edit">تحرير</string>
+    <string name="pref_edit_template">تعديل \"%1$s\"</string>
+    <string name="pref_remove">إزالة</string>
+    <string name="pref_remove_template">إزالة؟</string>
+    <string name="pref_remove_multiple_templates_msg">هل ترغب في إزالة %1$s من قوالب الأوامر بشكل دائم؟</string>
+    <string name="pref_template_exported">تم تصدير %1$d القالب(القوالب)</string>
+    <string name="pref_template_imported">تم استيراد %1$d قالب(قوالب)</string>
+    <string name="pref_export_to_clipboard">تصدير إلى الحافظة</string>
+    <string name="pref_import_from_clipboard">الاستيراد من الحافظة</string>
+    <string name="pref_how_does_it_work">كيف يعمل؟</string>
+    <string name="pref_custom_command_usage_msg">yt-dlp هي أداة سطر أوامر قوية لتنزيل مقاطع الفيديو. يجعل Whale استخدام yt-dlp أسهل من خلال توفير واجهة مستخدم بديهية، وإعدادات مسبقة للأوامر الشائعة، وميزات إضافية أخرى.\n\nبالنسبة للاستخدام المتقدم لـ yt-dlp، يسمح لك Whale بإنشاء قوالب أوامر مخصصة وحفظها وتنفيذها مباشرة، تمامًا كما هو الحال في الطرفية.\n\nعند استخدام الأوامر المخصصة، ستتم تعطيل معظم خيارات واجهة المستخدم والميزات.</string>
+    <string name="pref_learn_more">أقرأ المزيد</string>
+    <string name="pref_custom_command_enabled_hint">قد لا تتوفر بعض الخيارات عند استخدام الأوامر المخصصة</string>
+    <string name="pref_selected_item_count">%1$d محدد</string>
+    <string name="pref_show_more_actions">إظهار المزيد من الإجراءات</string>
+    <plurals name="pref_item_count">
+        <item quantity="zero">%d عنصر</item>
+        <item quantity="one">%d عنصر</item>
+        <item quantity="two">عنصران</item>
+        <item quantity="few">%d عناصر</item>
+        <item quantity="many">%d عنصرًا</item>
+        <item quantity="other">%d عنصر</item>
+    </plurals>
 </resources>

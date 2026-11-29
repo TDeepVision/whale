@@ -68,8 +68,13 @@ class DownloadManagerTest {
             return downloadBlock(plan, onProgress)
         }
 
-        override suspend fun runCommand(urls: List<String>, args: List<String>, processId: String, onProgress: (Float, String) -> Unit) =
-            Result.success("")
+        val commands = mutableListOf<List<String>>()
+        var commandBlock: suspend (List<String>) -> Result<String> = { Result.success("") }
+
+        override suspend fun runCommand(urls: List<String>, args: List<String>, processId: String, onProgress: (Float, String) -> Unit): Result<String> {
+            commands += args
+            return commandBlock(args)
+        }
 
         override suspend fun update(channel: YtDlpChannel): Result<YtDlpUpdateResult> = Result.success(YtDlpUpdateResult.AlreadyUpToDate)
         override fun version(): String? = null
@@ -188,6 +193,51 @@ class DownloadManagerTest {
         assertEquals(FailureKind.FetchInfo, state.kind)
         assertEquals("ERROR: boom", state.message)
         assertEquals("WARNING: noise\nERROR: boom\nsecond line", state.report)
+        assertTrue(f.history.rows.isEmpty())
+    }
+
+    @Test
+    fun `an empty custom command template fails before starting a process`() = runTest {
+        val f = Fixture(this)
+
+        val id = f.manager.enqueue(
+            DownloadRequest(
+                "https://e.com/v",
+                DownloadSettings(),
+                DownloadRequestOptions(commandTemplate = ""),
+            ),
+        )
+        advanceUntilIdle()
+
+        val state = f.state(id) as DownloadState.Failed
+        assertEquals(FailureKind.Generic, state.kind)
+        assertTrue(state.message.contains("template is empty"))
+        assertTrue(f.client.commands.isEmpty())
+        assertEquals(0, f.engine.probeCount)
+        assertEquals(0, f.client.fetchCount)
+        assertTrue(f.exporter.dirs.isEmpty())
+        assertTrue(f.storage.cleaned.contains(id))
+    }
+
+    @Test
+    fun `a custom command runs without probing or fetching info`() = runTest {
+        val f = Fixture(this)
+
+        val id = f.manager.enqueue(
+            DownloadRequest(
+                "https://e.com/v",
+                DownloadSettings(),
+                DownloadRequestOptions(commandTemplate = "-f bv*+ba/b"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(1, f.client.commands.size)
+        assertTrue("-P" in f.client.commands.single())
+        assertEquals(0, f.engine.probeCount)
+        assertEquals(0, f.client.fetchCount)
+        assertTrue(f.client.downloads.isEmpty())
         assertTrue(f.history.rows.isEmpty())
     }
 

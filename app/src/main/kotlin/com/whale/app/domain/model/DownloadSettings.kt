@@ -154,6 +154,8 @@ data class DownloadRequestOptions(
     /** Set when the video belongs to a playlist download. */
     val playlistUrl: String = "",
     val playlistItem: Int = 0,
+    /** Non-null → run this yt-dlp custom command template instead of the normal download. */
+    val commandTemplate: String? = null,
 )
 
 object OutputTemplates {

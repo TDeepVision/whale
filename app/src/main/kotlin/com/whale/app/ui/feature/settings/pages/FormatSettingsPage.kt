@@ -51,6 +51,9 @@ fun FormatSettingsPage(
     var dialog by remember { mutableStateOf<FormatDialog?>(null) }
 
     SettingsPageScaffold(stringResource(R.string.pref_format), onNavigateBack) {
+        if (a.customCommandEnabled) {
+            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+        }
         item { PreferenceSubtitle(stringResource(R.string.pref_audio)) }
         item {
             PreferenceSwitch(

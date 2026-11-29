@@ -21,6 +21,7 @@ import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
+import com.whale.app.ui.feature.settings.pages.CommandTemplatesPage
 import com.whale.app.ui.feature.settings.pages.CookiesPage
 import com.whale.app.ui.feature.settings.pages.DirectoryPage
 import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
@@ -28,6 +29,7 @@ import com.whale.app.ui.feature.settings.pages.GeneralPage
 import com.whale.app.ui.feature.settings.pages.InteractionPage
 import com.whale.app.ui.feature.settings.pages.NetworkPage
 import com.whale.app.ui.feature.settings.pages.SubtitlePage
+import com.whale.app.ui.feature.settings.pages.TemplateEditPage
 import com.whale.app.ui.navigation.CookiesRoute
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
@@ -36,6 +38,7 @@ import com.whale.app.ui.navigation.QueueRoute
 import com.whale.app.ui.navigation.SettingsCategoryRoute
 import com.whale.app.ui.navigation.SettingsRoute
 import com.whale.app.ui.navigation.SubtitleSettingsRoute
+import com.whale.app.ui.navigation.TemplateEditRoute
 import com.whale.app.ui.theme.motion.animatedComposable
 import com.whale.app.ui.theme.motion.pagePopEnter
 import com.whale.app.ui.theme.motion.pagePopExit
@@ -100,9 +103,21 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                         onOpenCookies = { navController.navigate(CookiesRoute) { launchSingleTop = true } },
                     )
                     SettingsCategory.Interaction -> InteractionPage(onNavigateBack = back)
-                    SettingsCategory.Commands, SettingsCategory.Appearance, SettingsCategory.About ->
+                    SettingsCategory.Commands -> CommandTemplatesPage(
+                        onNavigateBack = back,
+                        onEditTemplate = { id ->
+                            navController.navigate(TemplateEditRoute(id)) { launchSingleTop = true }
+                        },
+                    )
+                    SettingsCategory.Appearance, SettingsCategory.About ->
                         SettingsScreen(category = category, onNavigateBack = back)
                 }
+            }
+            animatedComposable<TemplateEditRoute>(direction) { entry ->
+                TemplateEditPage(
+                    templateId = entry.toRoute<TemplateEditRoute>().id,
+                    onDismissRequest = back,
+                )
             }
             animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
             animatedComposable<CookiesRoute>(direction) { CookiesPage(onNavigateBack = back) }

@@ -12,6 +12,7 @@ import com.whale.app.core.download.MediaInfoFetcher
 import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.PlaylistInfo
 import com.whale.app.core.ytdlp.model.VideoInfo
+import com.whale.app.data.db.CommandTemplateDao
 import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.domain.model.AppSettings
 import com.whale.app.domain.model.AudioCodecPreference
@@ -78,6 +79,7 @@ class DownloadViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val network: NetworkMonitor,
     private val probe: DirectProbe,
+    private val templateDao: CommandTemplateDao,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(LocalState())
@@ -127,7 +129,8 @@ class DownloadViewModel @Inject constructor(
         }
         prefetchJob = viewModelScope.launch {
             delay(PREFETCH_DELAY_MILLIS)
-            if (!repository.currentAppSettings().prepareAutomatically) return@launch
+            val app = repository.currentAppSettings()
+            if (app.customCommandEnabled || !app.prepareAutomatically) return@launch
             val settings = repository.currentDownloadSettings()
             prefetched = trimmed to settings
             local.update { it.copy(isPreparing = true) }
@@ -169,6 +172,10 @@ class DownloadViewModel @Inject constructor(
 
     private suspend fun startDownload(url: String, settings: DownloadSettings) {
         val app = repository.currentAppSettings()
+        if (app.customCommandEnabled) {
+            enqueueCustomCommand(url, settings, app)
+            return
+        }
         local.update { it.copy(isFetching = true, fetchError = null) }
         val direct = probe.probe(url, settings)
         when (downloadPath(direct != null, app.configureBeforeDownload, app.formatSelection, settings.downloadPlaylist)) {
@@ -191,10 +198,28 @@ class DownloadViewModel @Inject constructor(
         local.update { it.copy(url = "") }
     }
 
+    private suspend fun enqueueCustomCommand(url: String, settings: DownloadSettings, app: AppSettings) {
+        val template = templateDao.getById(app.selectedTemplateId) ?: templateDao.getAll().firstOrNull()
+        manager.enqueue(
+            DownloadRequest(
+                url = url,
+                settings = settings,
+                options = DownloadRequestOptions(commandTemplate = template?.template.orEmpty()),
+                titleHint = url,
+            ),
+        )
+        local.update { it.copy(isFetching = false, url = "") }
+    }
+
     private fun fetchThenShow(url: String, settings: DownloadSettings) {
         fetchJob?.cancel()
         local.update { it.copy(isFetching = true, fetchError = null) }
         fetchJob = viewModelScope.launch {
+            val app = repository.currentAppSettings()
+            if (app.customCommandEnabled) {
+                enqueueCustomCommand(url, settings, app)
+                return@launch
+            }
             fetcher.prefetch(url, settings)
             val direct = probe.probe(url, settings)
             if (direct != null) {
