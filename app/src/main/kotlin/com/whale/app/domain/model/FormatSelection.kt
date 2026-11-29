@@ -5,18 +5,20 @@ import com.whale.app.core.ytdlp.model.VideoInfo
 
 /**
  * The streams the user picked on the format page. Picking keeps the selection valid: at most one
- * video (or combined) stream, optionally with one or more audio streams.
+ * video (or combined) stream, optionally with one or more audio streams. When [toggle] gets
+ * `multiAudio = false`, an audio stream replaces the previously picked one.
  */
 data class FormatSelection(val selected: List<Format> = emptyList()) {
 
-    fun toggle(format: Format): FormatSelection {
+    fun toggle(format: Format, multiAudio: Boolean): FormatSelection {
         if (selected.any { it.formatId == format.formatId }) {
             return FormatSelection(selected.filterNot { it.formatId == format.formatId })
         }
         val next = when {
             format.isCombined -> listOf(format)
             format.isVideoOnly -> selected.filter { it.isAudioOnly } + format
-            else -> selected.filterNot { it.isCombined } + format
+            multiAudio -> selected.filterNot { it.isCombined } + format
+            else -> selected.filter { it.isVideoOnly } + format
         }
         return FormatSelection(next)
     }

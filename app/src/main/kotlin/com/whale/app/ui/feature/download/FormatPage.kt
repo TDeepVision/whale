@@ -1,6 +1,7 @@
 package com.whale.app.ui.feature.download
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -24,11 +26,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,11 +66,13 @@ import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.FormatGroups
 import com.whale.app.domain.model.FormatSelection
+import com.whale.app.domain.model.VideoClip
 import com.whale.app.ui.util.byContentDirection
 import com.whale.app.ui.util.formatDuration
 import com.whale.app.ui.util.isolateLtr
 import com.whale.app.ui.util.rememberSizeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -102,6 +113,11 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
     var audioExpanded by remember { mutableStateOf(false) }
     var videoExpanded by remember { mutableStateOf(false) }
     var combinedExpanded by remember { mutableStateOf(false) }
+    var showClipDialog by remember { mutableStateOf(false) }
+    var clipRevision by remember { mutableIntStateOf(0) }
+
+    val duration = info.duration ?: 0.0
+    val clippingAvailable = state.appSettings.videoClip && duration > 0
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
@@ -133,7 +149,51 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { VideoCard(info) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                VideoCard(
+                    info = info,
+                    clippingAvailable = clippingAvailable,
+                    isClipping = current.clip != null,
+                    onClip = { viewModel.onClipChanged(VideoClip(0, duration.roundToInt())) },
+                )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val clip = current.clip
+                AnimatedVisibility(visible = clip != null && clippingAvailable) {
+                    if (clip != null) {
+                        var commit by remember { mutableStateOf(false) }
+                        val sliderState = remember(clipRevision, clippingAvailable) {
+                            RangeSliderState(
+                                activeRangeStart = clip.startSeconds.toFloat(),
+                                activeRangeEnd = clip.endSeconds.toFloat(),
+                                valueRange = 0f..duration.toFloat(),
+                                onValueChangeFinished = { commit = true },
+                            )
+                        }
+                        LaunchedEffect(commit) {
+                            if (commit) {
+                                val max = duration.roundToInt()
+                                viewModel.onClipChanged(
+                                    VideoClip(
+                                        sliderState.activeRangeStart.roundToInt().coerceIn(0, max),
+                                        sliderState.activeRangeEnd.roundToInt().coerceIn(0, max),
+                                    ),
+                                )
+                                commit = false
+                            }
+                        }
+                        Column {
+                            VideoSelectionSlider(
+                                state = sliderState,
+                                onDurationClick = { showClipDialog = true },
+                                onDiscard = { viewModel.onClipChanged(null) },
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
 
             if (subtitleLanguages.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -205,54 +265,102 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
             )
         }
     }
+
+    val clip = current.clip
+    if (showClipDialog && clip != null) {
+        VideoClipDialog(
+            onDismissRequest = { showClipDialog = false },
+            initialValue = clip.startSeconds.toFloat()..clip.endSeconds.toFloat(),
+            valueRange = 0f..duration.toFloat(),
+            onConfirm = { range ->
+                clipRevision++
+                val max = duration.roundToInt()
+                viewModel.onClipChanged(
+                    VideoClip(
+                        range.start.roundToInt().coerceIn(0, max),
+                        range.endInclusive.roundToInt().coerceIn(0, max),
+                    ),
+                )
+            },
+        )
+    }
 }
 
 @Composable
-private fun VideoCard(info: VideoInfo) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-        Box(
-            Modifier
-                .height(84.dp)
-                .aspectRatio(16f / 9f)
-                .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            AsyncImage(
-                model = info.thumbnail,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            formatDuration(info.duration?.toInt()).takeIf { it.isNotEmpty() }?.let { duration ->
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
-                ) {
-                    Text(
-                        text = duration.isolateLtr(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+private fun VideoCard(
+    info: VideoInfo,
+    clippingAvailable: Boolean,
+    isClipping: Boolean,
+    onClip: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Box(
+                Modifier
+                    .height(84.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                AsyncImage(
+                    model = info.thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                formatDuration(info.duration?.toInt()).takeIf { it.isNotEmpty() }?.let { duration ->
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
+                    ) {
+                        Text(
+                            text = duration.isolateLtr(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    text = info.title,
+                    style = MaterialTheme.typography.titleSmall.byContentDirection(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = info.author,
+                    style = MaterialTheme.typography.bodySmall.byContentDirection(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+        }
+        if (clippingAvailable && !isClipping) {
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                var menuExpanded by remember { mutableStateOf(false) }
+                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Outlined.MoreVert,
+                        contentDescription = stringResource(R.string.show_more_actions),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.clip_video)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCut, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onClip()
+                        },
                     )
                 }
             }
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                text = info.title,
-                style = MaterialTheme.typography.titleSmall.byContentDirection(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = info.author,
-                style = MaterialTheme.typography.bodySmall.byContentDirection(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 3.dp),
-            )
         }
     }
 }
