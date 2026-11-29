@@ -19,6 +19,7 @@ import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.domain.model.FormatSelection
 import com.whale.app.domain.model.UrlInput
+import com.whale.app.domain.model.VideoClip
 import com.whale.app.domain.model.VideoResolutionPreference
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -41,6 +42,7 @@ sealed interface Sheet {
         val jsonPath: String,
         val selection: FormatSelection,
         val subtitles: Set<String> = emptySet(),
+        val clip: VideoClip? = null,
     ) : Sheet
 
     /** [selected] holds 1-based playlist positions, matching yt-dlp's `--playlist-items`. */
@@ -244,12 +246,18 @@ class DownloadViewModel @Inject constructor(
 
     fun onFormatToggled(format: Format) = local.update { state ->
         val sheet = state.sheet as? Sheet.Formats ?: return@update state
-        state.copy(sheet = sheet.copy(selection = sheet.selection.toggle(format)))
+        val selection = sheet.selection.toggle(format, multiAudio = uiState.value.appSettings.mergeAudioStream)
+        state.copy(sheet = sheet.copy(selection = selection))
     }
 
     fun onSuggestedSelected() = local.update { state ->
         val sheet = state.sheet as? Sheet.Formats ?: return@update state
         state.copy(sheet = sheet.copy(selection = FormatSelection()))
+    }
+
+    fun onClipChanged(clip: VideoClip?) = local.update { state ->
+        val sheet = state.sheet as? Sheet.Formats ?: return@update state
+        state.copy(sheet = sheet.copy(clip = clip))
     }
 
     fun onSubtitleToggled(code: String) = local.update { state ->
@@ -262,6 +270,7 @@ class DownloadViewModel @Inject constructor(
         val sheet = local.value.sheet as? Sheet.Formats ?: return
         viewModelScope.launch {
             val settings = repository.currentDownloadSettings()
+            val app = repository.currentAppSettings()
             val selection = sheet.selection
             val request = DownloadRequest(
                 url = UrlInput.normalize(local.value.url),
@@ -271,7 +280,8 @@ class DownloadViewModel @Inject constructor(
                 ),
                 options = DownloadRequestOptions(
                     formatId = selection.formatIdString,
-                    mergeAudioStreams = selection.mergeAudioStreams,
+                    mergeAudioStreams = app.mergeAudioStream && selection.mergeAudioStreams,
+                    videoClips = if (app.videoClip) listOfNotNull(sheet.clip) else emptyList(),
                 ),
                 info = sheet.info.copy(fileSize = selection.approxSizeBytes ?: sheet.info.approxSizeBytes),
                 infoJsonPath = sheet.jsonPath,

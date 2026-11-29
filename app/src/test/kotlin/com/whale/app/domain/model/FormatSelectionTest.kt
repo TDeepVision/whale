@@ -17,7 +17,7 @@ class FormatSelectionTest {
 
     @Test
     fun `video only plus audio builds a merged selector with video first`() {
-        val s = FormatSelection().toggle(audio1).toggle(videoOnly)
+        val s = FormatSelection().toggle(audio1, multiAudio = false).toggle(videoOnly, multiAudio = false)
 
         assertEquals("137+140", s.formatIdString)
         assertFalse(s.mergeAudioStreams)
@@ -26,21 +26,27 @@ class FormatSelectionTest {
 
     @Test
     fun `picking a combined format replaces everything`() {
-        val s = FormatSelection().toggle(videoOnly).toggle(audio1).toggle(combined)
+        val s = FormatSelection()
+            .toggle(videoOnly, multiAudio = false)
+            .toggle(audio1, multiAudio = false)
+            .toggle(combined, multiAudio = false)
 
         assertEquals("22", s.formatIdString)
     }
 
     @Test
     fun `picking video only keeps audio but replaces another video`() {
-        val s = FormatSelection().toggle(videoOnly).toggle(audio1).toggle(videoOnly2)
+        val s = FormatSelection()
+            .toggle(videoOnly, multiAudio = false)
+            .toggle(audio1, multiAudio = false)
+            .toggle(videoOnly2, multiAudio = false)
 
         assertEquals("248+140", s.formatIdString)
     }
 
     @Test
     fun `picking audio drops a combined selection`() {
-        val s = FormatSelection().toggle(combined).toggle(audio1)
+        val s = FormatSelection().toggle(combined, multiAudio = false).toggle(audio1, multiAudio = false)
 
         assertEquals("140", s.formatIdString)
         assertTrue(s.isAudioOnly)
@@ -48,15 +54,39 @@ class FormatSelectionTest {
 
     @Test
     fun `several audio streams request multistream merging`() {
-        val s = FormatSelection().toggle(audio1).toggle(audio2)
+        val s = FormatSelection().toggle(audio1, multiAudio = true).toggle(audio2, multiAudio = true)
 
         assertTrue(s.mergeAudioStreams)
         assertEquals("140+251", s.formatIdString)
     }
 
     @Test
+    fun `without multistream a second audio replaces the first and keeps video`() {
+        val s = FormatSelection()
+            .toggle(videoOnly, multiAudio = false)
+            .toggle(audio1, multiAudio = false)
+            .toggle(audio2, multiAudio = false)
+
+        assertEquals("137+251", s.formatIdString)
+        assertEquals(1, s.selected.count { it.isAudioOnly })
+        assertFalse(s.mergeAudioStreams)
+    }
+
+    @Test
+    fun `with multistream a second audio is kept and requests merging`() {
+        val s = FormatSelection()
+            .toggle(videoOnly, multiAudio = true)
+            .toggle(audio1, multiAudio = true)
+            .toggle(audio2, multiAudio = true)
+
+        assertEquals("137+140+251", s.formatIdString)
+        assertEquals(2, s.selected.count { it.isAudioOnly })
+        assertTrue(s.mergeAudioStreams)
+    }
+
+    @Test
     fun `toggling twice removes the format`() {
-        val s = FormatSelection().toggle(audio1).toggle(audio1)
+        val s = FormatSelection().toggle(audio1, multiAudio = false).toggle(audio1, multiAudio = false)
 
         assertTrue(s.isEmpty)
         assertEquals("", s.formatIdString)
@@ -64,10 +94,12 @@ class FormatSelectionTest {
 
     @Test
     fun `size is the sum of known sizes`() {
-        val s = FormatSelection().toggle(videoOnly.copy(fileSize = 10.0)).toggle(audio1.copy(fileSizeApprox = 5.0))
+        val s = FormatSelection()
+            .toggle(videoOnly.copy(fileSize = 10.0), multiAudio = false)
+            .toggle(audio1.copy(fileSizeApprox = 5.0), multiAudio = false)
 
         assertEquals(15.0, s.approxSizeBytes!!, 0.0)
-        assertEquals(null, FormatSelection().toggle(audio1).approxSizeBytes)
+        assertEquals(null, FormatSelection().toggle(audio1, multiAudio = false).approxSizeBytes)
     }
 
     @Test
@@ -105,7 +137,7 @@ class FormatSelectionTest {
         assertFalse(hlsAudio.isCombined)
         assertTrue(muxed.isCombined)
         assertTrue(unknown.isCombined)
-        assertTrue(FormatSelection().toggle(hlsAudio).isAudioOnly)
+        assertTrue(FormatSelection().toggle(hlsAudio, multiAudio = false).isAudioOnly)
     }
     @Test
     fun `entries with neither video nor audio are not downloadable`() {
