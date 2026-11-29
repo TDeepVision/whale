@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.whale.app.domain.model.AppSettings
 import com.whale.app.domain.model.DownloadSettings
+import com.whale.app.domain.model.migrateFolders
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -24,7 +25,8 @@ import javax.inject.Singleton
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
-    val downloadSettings: Flow<DownloadSettings> = observe(DOWNLOAD_KEY, DownloadSettings.serializer(), DownloadSettings())
+    val downloadSettings: Flow<DownloadSettings> =
+        observe(DOWNLOAD_KEY, DownloadSettings.serializer(), DownloadSettings()).map { it.migrateFolders() }
     val appSettings: Flow<AppSettings> = observe(APP_KEY, AppSettings.serializer(), AppSettings())
 
     suspend fun currentDownloadSettings(): DownloadSettings = downloadSettings.first()
@@ -32,7 +34,7 @@ class SettingsRepository @Inject constructor(
     suspend fun currentAppSettings(): AppSettings = appSettings.first()
 
     suspend fun updateDownloadSettings(transform: (DownloadSettings) -> DownloadSettings) =
-        update(DOWNLOAD_KEY, DownloadSettings.serializer(), DownloadSettings(), transform)
+        update(DOWNLOAD_KEY, DownloadSettings.serializer(), DownloadSettings()) { transform(it.migrateFolders()) }
 
     suspend fun updateAppSettings(transform: (AppSettings) -> AppSettings) =
         update(APP_KEY, AppSettings.serializer(), AppSettings(), transform)

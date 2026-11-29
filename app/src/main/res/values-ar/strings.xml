@@ -302,6 +302,12 @@
     <string name="pref_restrict_filenames_desc">حدد أسماء الملفات بأحرف محددة لضمان التوافق</string>
     <string name="pref_clear_temp_files">امسح الملفات المؤقتة</string>
     <string name="pref_clear_temp_files_desc">احذف جميع الملفات المؤقتة من المجلد المؤقت</string>
+    <string name="pref_clear_temp_files_info">يمكن استخدام الملفات المؤقتة لاستئناف التنزيلات الملغاة. هل أنت متأكد من حذف كل هذه الملفات؟\n\nيمكنك الوصول إلى تلك الملفات في %1$s</string>
+    <string name="pref_clear_temp_files_count">تم حذف %1$d ملف(ات) مؤقت(ة)</string>
+    <string name="pref_subdirectory_hint">سيتم حفظ التنزيلات الخاصة بك على النحو التالي:</string>
+    <string name="pref_website">موقع إلكتروني</string>
+    <string name="pref_playlist_title">عنوان قائمة التشغيل</string>
+    <string name="pref_custom">مخصص</string>
     <string name="pref_audio">الصوت</string>
     <string name="pref_extract_audio">طلع الصوت بس</string>
     <string name="pref_extract_audio_summary">نزّل الصوت بعدين احفظه, مكان المقطع</string>

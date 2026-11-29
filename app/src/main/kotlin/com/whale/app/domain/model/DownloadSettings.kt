@@ -108,6 +108,16 @@ data class DownloadSettings(
     val forceIpv4: Boolean = false,
     val mergeToMkv: Boolean = false,
     val allowCellular: Boolean = false,
+    /** SAF tree for videos; empty means the default `Download/Whale`. */
+    val videoFolderUri: String = "",
+    /** SAF tree for audio; empty means the default `Download/Whale/Audio`. */
+    val audioFolderUri: String = "",
+    val sdCardEnabled: Boolean = false,
+    val sdCardUri: String = "",
+    /** SAF tree used by custom commands; empty means the video folder. */
+    val customCommandFolderUri: String = "",
+    /** 1 = [OutputTemplates.DEFAULT], 2 = [OutputTemplates.WITH_ID], 3 = custom. */
+    val outputTemplateKind: Int = 1,
 ) {
     companion object {
         const val DEFAULT_SUBTITLE_LANGUAGE = "en.*,.*-orig"
@@ -116,6 +126,22 @@ data class DownloadSettings(
         const val DEFAULT_MAX_RATE_KBPS = "1000"
     }
 }
+
+/** Moves a folder picked before folders were split per media type into both new fields. */
+fun DownloadSettings.migrateFolders(): DownloadSettings =
+    if (useCustomFolder && customFolderUri.isNotEmpty() && videoFolderUri.isEmpty()) {
+        copy(videoFolderUri = customFolderUri, audioFolderUri = customFolderUri, useCustomFolder = false)
+    } else {
+        this
+    }
+
+/** Null when [template] can name an output file: it must contain the title and end with the extension. */
+fun outputTemplateError(template: String): Int? =
+    if (template.contains("%(title)") && template.endsWith(OutputTemplates.EXTENSION)) {
+        null
+    } else {
+        com.whale.app.R.string.pref_invalid_input
+    }
 
 /** Per-request choices made on the download screen. */
 data class DownloadRequestOptions(

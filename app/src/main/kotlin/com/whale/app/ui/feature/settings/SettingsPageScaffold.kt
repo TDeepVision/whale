@@ -11,6 +11,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -25,6 +27,7 @@ import com.whale.app.R
 fun SettingsPageScaffold(
     title: String,
     onNavigateBack: () -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior =
@@ -42,6 +45,9 @@ fun SettingsPageScaffold(
                 },
                 scrollBehavior = scrollBehavior,
             )
+        },
+        snackbarHost = {
+            if (snackbarHostState != null) SnackbarHost(snackbarHostState)
         },
     ) { innerPadding ->
         LazyColumn(contentPadding = innerPadding, content = content)

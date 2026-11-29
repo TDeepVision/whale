@@ -294,6 +294,12 @@
     <string name="pref_restrict_filenames_desc">Limit filenames to specific characters to ensure compatibility</string>
     <string name="pref_clear_temp_files">Clear temporary files</string>
     <string name="pref_clear_temp_files_desc">Delete all temporary files from the temporary directory</string>
+    <string name="pref_clear_temp_files_info">Temporary files can be used to resume cancelled downloads. Are you sure to delete all of these files?\n\nYou can access these files in %1$s</string>
+    <string name="pref_clear_temp_files_count">Deleted %1$d temporary file(s)</string>
+    <string name="pref_subdirectory_hint">Your downloads will be saved as:</string>
+    <string name="pref_website">Website</string>
+    <string name="pref_playlist_title">Playlist title</string>
+    <string name="pref_custom">Custom</string>
     <string name="pref_audio">Audio</string>
     <string name="pref_extract_audio">Save as audio</string>
     <string name="pref_extract_audio_summary">Download and save audio, instead of video</string>

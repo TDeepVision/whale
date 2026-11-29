@@ -46,6 +46,9 @@ interface DownloadStorage {
 
     /** Deletes the staging directory and any per-task helper files. */
     fun cleanup(taskId: String)
+
+    /** Deletes temporary files except those of [activeTaskIds]; returns how many regular files were deleted. */
+    fun clearTempFiles(activeTaskIds: Set<String>): Int
 }
 
 /** Moves finished files from the staging directory to their final, user-visible location. */

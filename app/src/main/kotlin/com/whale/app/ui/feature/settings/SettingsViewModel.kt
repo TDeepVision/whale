@@ -3,6 +3,8 @@ package com.whale.app.ui.feature.settings
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.whale.app.core.download.DownloadManager
+import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadStorage
 import com.whale.app.core.ytdlp.YtDlpClient
 import com.whale.app.core.ytdlp.YtDlpUpdateResult
@@ -44,6 +46,7 @@ class SettingsViewModel @Inject constructor(
     private val client: YtDlpClient,
     private val updater: YtDlpUpdater,
     private val storage: DownloadStorage,
+    private val downloads: DownloadManager,
 ) : ViewModel() {
 
     private val extra = MutableStateFlow(ExtraState())
@@ -87,6 +90,18 @@ class SettingsViewModel @Inject constructor(
 
     /** Content of the yt-dlp download archive; a missing file reads as empty. */
     suspend fun readArchive(): String = withContext(Dispatchers.IO) { storage.readArchive().orEmpty() }
+
+    /** Deletes temporary files of finished tasks and reports the count on the main thread. */
+    fun clearTempFiles(onDone: (Int) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val active = downloads.tasks.value
+                .filter { it.state.isActive || it.state is DownloadState.Paused }
+                .map { it.id }
+                .toSet()
+            val count = storage.clearTempFiles(active)
+            withContext(Dispatchers.Main) { onDone(count) }
+        }
+    }
 
     fun saveArchive(text: String) {
         viewModelScope.launch(Dispatchers.IO) {
