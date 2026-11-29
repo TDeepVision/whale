@@ -22,6 +22,7 @@ import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
 import com.whale.app.ui.feature.settings.SettingsScreen
 import com.whale.app.ui.feature.settings.pages.CookiesPage
+import com.whale.app.ui.feature.settings.pages.DirectoryPage
 import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
 import com.whale.app.ui.feature.settings.pages.GeneralPage
 import com.whale.app.ui.feature.settings.pages.InteractionPage
@@ -89,6 +90,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                 val category = SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().name)
                 when (category) {
                     SettingsCategory.General -> GeneralPage(onNavigateBack = back)
+                    SettingsCategory.Directory -> DirectoryPage(onNavigateBack = back)
                     SettingsCategory.Format -> FormatSettingsPage(
                         onNavigateBack = back,
                         onOpenSubtitles = { navController.navigate(SubtitleSettingsRoute) { launchSingleTop = true } },
@@ -98,7 +100,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                         onOpenCookies = { navController.navigate(CookiesRoute) { launchSingleTop = true } },
                     )
                     SettingsCategory.Interaction -> InteractionPage(onNavigateBack = back)
-                    SettingsCategory.Directory, SettingsCategory.Commands, SettingsCategory.Appearance, SettingsCategory.About ->
+                    SettingsCategory.Commands, SettingsCategory.Appearance, SettingsCategory.About ->
                         SettingsScreen(category = category, onNavigateBack = back)
                 }
             }

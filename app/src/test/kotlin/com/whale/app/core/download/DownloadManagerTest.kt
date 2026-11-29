@@ -94,6 +94,7 @@ class DownloadManagerTest {
         override fun usableBytes(dir: File) = usable
         override fun cleanup(taskId: String) { cleaned += taskId }
         override fun cleanupAll() { cleaned += "*" }
+        override fun clearTempFiles(activeTaskIds: Set<String>) = 0
         override fun saveInfoJson(key: String, json: String) = "/info/${key.hashCode()}.json"
         override fun deleteInfoJson(path: String) = Unit
     }

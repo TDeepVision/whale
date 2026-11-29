@@ -40,17 +40,18 @@ class MediaStoreOutputExporter @Inject constructor(
             val files = stagingDir.walkTopDown().filter { it.isFile }.toList()
             // Private mode keeps files inside the app (hidden from the gallery); they are also kept out of the history.
             if (settings.privateDirectory || settings.privateMode) return@runCatching moveToPrivate(stagingDir, files)
-            val customTree = settings.takeIf { it.useCustomFolder && it.customFolderUri.isNotEmpty() }
-                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it.customFolderUri)) }
-            if (settings.useCustomFolder && customTree?.canWrite() != true) {
-                throw IOException("The chosen download folder is not available. Pick it again in settings.")
+            val treeUri = when {
+                settings.sdCardEnabled && settings.sdCardUri.isNotEmpty() -> settings.sdCardUri
+                isAudio -> settings.audioFolderUri
+                else -> settings.videoFolderUri
             }
+            val tree = treeUri.takeIf { it.isNotEmpty() }?.let(::writableTree)
 
             files.map { file ->
                 val relativeDir = file.parentFile?.relativeTo(stagingDir)?.path.orEmpty().replace('\\', '/')
                 val mime = MimeTypes.fromExtension(file.name)
-                val exported = if (customTree != null) {
-                    copyToTree(customTree, relativeDir, file, mime)
+                val exported = if (tree != null) {
+                    copyToTree(tree, relativeDir, file, mime)
                 } else {
                     copyToDownloads(relativeDir, isAudio, file, mime)
                 }
@@ -59,6 +60,10 @@ class MediaStoreOutputExporter @Inject constructor(
             }
         }
     }
+
+    private fun writableTree(treeUri: String): DocumentFile =
+        DocumentFile.fromTreeUri(context, Uri.parse(treeUri))?.takeIf { it.canWrite() }
+            ?: throw IOException("The chosen download folder is not available. Pick it again in settings.")
 
     /** "Private mode": files stay inside the app's own storage and are hidden from the gallery. */
     private fun moveToPrivate(stagingDir: File, files: List<File>): List<ExportedFile> {

@@ -75,9 +75,41 @@ class AndroidDownloadStorage @Inject constructor(
         configFile(taskId).delete()
     }
 
+    override fun clearTempFiles(activeTaskIds: Set<String>): Int = deleteExcept(
+        listOf(
+            File(externalFiles, "staging"),
+            File(externalFiles, "tmp"),
+            directRoot,
+            File(context.cacheDir, "info-json"),
+            File(context.cacheDir, "ytdlp"),
+        ),
+        activeTaskIds,
+    )
+
     private fun configFile(taskId: String) = File(context.cacheDir, "config_$taskId.conf")
 
     private fun File.ensureDir(): File = also { it.mkdirs() }
+}
+
+/** Deletes every regular file under [roots] except children named after (or prefixed by) an id in [keep]. */
+internal fun deleteExcept(roots: List<File>, keep: Set<String>): Int {
+    var deleted = 0
+
+    fun File.deleteCounting() {
+        if (isFile) {
+            if (delete()) deleted++
+            return
+        }
+        listFiles().orEmpty().forEach { it.deleteCounting() }
+        delete()
+    }
+
+    roots.forEach { root ->
+        root.listFiles().orEmpty().forEach { child ->
+            if (child.name !in keep && keep.none { child.name.startsWith(it) }) child.deleteCounting()
+        }
+    }
+    return deleted
 }
 
 
