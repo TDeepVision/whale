@@ -1,34 +1,16 @@
 package com.whale.app.ui.feature.settings
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.whale.app.R
 import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.VideoResolutionPreference
-import com.whale.app.ui.feature.settings.components.MultiChoiceDialog
 import com.whale.app.ui.feature.settings.components.SingleChoiceDialog
-import com.whale.app.ui.feature.settings.components.TextInputDialog
-import com.whale.app.ui.theme.pressScale
 
 /** The resolution choices, shared by settings and the configure sheet. */
 val ResolutionOptions: List<Pair<VideoResolutionPreference, Int>> = listOf(
@@ -59,28 +41,6 @@ fun SectionHeader(titleRes: Int) {
     )
 }
 
-@Composable
-fun SwitchRow(titleRes: Int, checked: Boolean, onChange: (Boolean) -> Unit, subtitleRes: Int? = null, enabled: Boolean = true) {
-    val source = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressScale(source, 0.99f)
-            .toggleable(value = checked, enabled = enabled, interactionSource = source, indication = LocalIndication.current, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(titleRes), style = MaterialTheme.typography.bodyLarge)
-            subtitleRes?.let {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
-}
-
 /** Radio options in a dialog; picking one calls [onSelect] and closes it. */
 @Composable
 fun <T> ChoiceDialog(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSelect: (T) -> Unit, onDismiss: () -> Unit) {
@@ -92,78 +52,4 @@ fun <T> ChoiceDialog(titleRes: Int, current: T, options: List<Pair<T, Int>>, onS
         onSelect = onSelect,
         onDismiss = onDismiss,
     )
-}
-
-/** A row that shows the current value and opens a dialog with radio options. */
-@Composable
-fun <T> ChoiceRow(titleRes: Int, current: T, options: List<Pair<T, Int>>, onSelect: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val currentLabel = options.firstOrNull { it.first == current }?.second
-    ValueRow(titleRes, currentLabel?.let { stringResource(it) }.orEmpty()) { open = true }
-    if (open) {
-        SingleChoiceDialog(
-            title = stringResource(titleRes),
-            icon = null,
-            current = current,
-            options = options.map { (value, labelRes) -> value to stringResource(labelRes) },
-            onSelect = onSelect,
-            onDismiss = { open = false },
-        )
-    }
-}
-
-/** A row that shows a text value and opens a dialog to edit it. */
-@Composable
-fun TextRow(titleRes: Int, value: String, onChange: (String) -> Unit, placeholder: String = "") {
-    var open by remember { mutableStateOf(false) }
-    ValueRow(titleRes, value.ifEmpty { placeholder }) { open = true }
-    if (open) {
-        TextInputDialog(
-            title = stringResource(titleRes),
-            icon = null,
-            initial = value,
-            label = null,
-            placeholder = placeholder,
-            onConfirm = { onChange(it.trim()) },
-            onDismiss = { open = false },
-        )
-    }
-}
-
-@Composable
-fun ValueRow(titleRes: Int, value: String, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(
-        modifier = Modifier.fillMaxWidth().pressScale(source, 0.99f).clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Text(stringResource(titleRes), style = MaterialTheme.typography.bodyLarge)
-        if (value.isNotEmpty()) {
-            Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** A row that shows a summary and opens a dialog of checkboxes. [onReset] restores the default selection. */
-@Composable
-fun <T> MultiChoiceRow(
-    titleRes: Int,
-    summary: String,
-    selected: Set<T>,
-    options: List<Pair<T, Int>>,
-    onConfirm: (Set<T>) -> Unit,
-    onReset: () -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    ValueRow(titleRes, summary) { open = true }
-    if (open) {
-        MultiChoiceDialog(
-            title = stringResource(titleRes),
-            icon = null,
-            selected = selected,
-            options = options.map { (value, labelRes) -> value to stringResource(labelRes) },
-            onConfirm = onConfirm,
-            onReset = onReset,
-            onDismiss = { open = false },
-        )
-    }
 }

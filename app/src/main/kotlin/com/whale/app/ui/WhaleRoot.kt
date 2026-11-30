@@ -20,11 +20,12 @@ import com.whale.app.ui.feature.downloads.DownloadsScreen
 import com.whale.app.ui.feature.queue.QueueScreen
 import com.whale.app.ui.feature.settings.SettingsCategory
 import com.whale.app.ui.feature.settings.SettingsRootPage
-import com.whale.app.ui.feature.settings.SettingsScreen
+import com.whale.app.ui.feature.settings.pages.AboutPage
 import com.whale.app.ui.feature.settings.pages.AppearancePage
 import com.whale.app.ui.feature.settings.pages.CommandTemplatesPage
 import com.whale.app.ui.feature.settings.pages.CookieWebViewPage
 import com.whale.app.ui.feature.settings.pages.CookiesPage
+import com.whale.app.ui.feature.settings.pages.CreditsPage
 import com.whale.app.ui.feature.settings.pages.DarkThemePage
 import com.whale.app.ui.feature.settings.pages.DirectoryPage
 import com.whale.app.ui.feature.settings.pages.FormatSettingsPage
@@ -36,6 +37,7 @@ import com.whale.app.ui.feature.settings.pages.SubtitlePage
 import com.whale.app.ui.feature.settings.pages.TemplateEditPage
 import com.whale.app.ui.navigation.CookieWebViewRoute
 import com.whale.app.ui.navigation.CookiesRoute
+import com.whale.app.ui.navigation.CreditsRoute
 import com.whale.app.ui.navigation.DarkThemeRoute
 import com.whale.app.ui.navigation.DownloadRoute
 import com.whale.app.ui.navigation.DownloadsRoute
@@ -126,7 +128,13 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                                 navController.navigate(LanguagesRoute) { launchSingleTop = true }
                             },
                         )
-                    SettingsCategory.About -> SettingsScreen(category = category, onNavigateBack = back)
+                    SettingsCategory.About ->
+                        AboutPage(
+                            onNavigateBack = back,
+                            onOpenCredits = {
+                                navController.navigate(CreditsRoute) { launchSingleTop = true }
+                            },
+                        )
                 }
             }
             animatedComposable<TemplateEditRoute>(direction) { entry ->
@@ -135,6 +143,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                     onDismissRequest = back,
                 )
             }
+            animatedComposable<CreditsRoute>(direction) { CreditsPage(onNavigateBack = back) }
             animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
             animatedComposable<DarkThemeRoute>(direction) { DarkThemePage(onNavigateBack = back) }
             animatedComposable<LanguagesRoute>(direction) { LanguagesPage(onNavigateBack = back) }

@@ -40,3 +40,6 @@ data object CommandTemplatesRoute
 
 @Serializable
 data class TemplateEditRoute(val id: Long)
+
+@Serializable
+data object CreditsRoute
