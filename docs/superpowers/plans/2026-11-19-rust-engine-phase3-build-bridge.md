@@ -40,7 +40,7 @@
 3. **A second build with no Rust change.**
    - Expected: both cargo tasks are UP-TO-DATE and the configuration cache entry is reused. A config-cache violation fails the build loudly.
    - Test: Task 2, Step 4.
-4. **The project path contains spaces** (`D:\My Projects\…`).
+4. **The project path contains spaces** (for example `D:\My Projects\…`).
    - Expected: every command gets its arguments as a list, never as one joined string.
    - Covered by every build in this plan, because the real path has spaces.
 5. **R8 in the release build.** R8 may strip or rename JNA classes or the generated bindings, which load by reflection.

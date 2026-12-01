@@ -1,18 +1,42 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
-.DS_Store
+# Gradle / Kotlin
+.gradle
+.kotlin/
+/build
 build/
-/captures/
-.externalNativeBuild/
-.cxx/
+/captures
+.externalNativeBuild
+.cxx
+*.hprof
+
+# Local machine configuration (SDK paths, secrets)
+/local.properties
+/keystore.properties
+.env
+.env.*
+!.env.example
+
+# Android Studio / IntelliJ
+*.iml
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+# Everything else under .idea is per-developer
+/.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build outputs and signing material (never commit)
 *.apk
 *.aab
 *.jks
 *.keystore
-*.hprof
-.kotlin/
+*.pem
+*.log
 
 # Reverse-engineering workspace (never commit targets or output)
 /re/targets/*
@@ -21,3 +45,6 @@ build/
 
 # Seal reference copy (GPL-3.0, kept locally for study only)
 /reference/
+
+# Local agent session notes
+/HANDOFF.md

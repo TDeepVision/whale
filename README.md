@@ -1,103 +1,96 @@
-# <Project Name>
+# Whale
 
-> One sentence: what the app does and who it is for.
+Open-source Android media downloader. Paste a link, pick a format, and Whale downloads video or audio with
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), or with a built-in multi-connection Rust engine when the link is a plain file.
+The UI is Jetpack Compose with Material 3 and is designed after [Seal](https://github.com/JunkFood02/Seal).
+English and Arabic (RTL) are supported.
 
-Android app written in Kotlin (Jetpack Compose, MVVM / Clean Architecture), with a Claude Code workbench for Android reverse-engineering (RE) research.
+> Status: early (`0.1.0`). Whale is not on Google Play or F-Droid. Release builds from this repository are signed with the
+> debug key unless you configure your own (see [Release builds](#release-builds-and-signing)).
 
-## Contents
-- [Requirements](#requirements)
-- [Quick start](#quick-start)
-- [Project structure](#project-structure)
-- [Architecture](#architecture)
-- [Reverse-engineering workbench](#reverse-engineering-workbench)
-- [Claude Code setup](#claude-code-setup)
-- [Security & scope](#security--scope)
-- [Contributing](#contributing)
-- [License](#license)
-
-## Requirements
-| Tool | Version | Notes |
-|---|---|---|
-| JDK | 17+ | Required by the Android Gradle Plugin |
-| Android Studio | latest stable | Or command-line SDK |
-| Android SDK / NDK | API <min>–<target> / NDK <ver> | NDK only if `app/src/main/cpp` is used |
-| Node.js | 20+ | Runs the `rea` MCP server through `npx` |
-| `adb`, `gh` | latest | Device access, GitHub code search |
-
-## Quick start
-```powershell
-git clone <repo-url>
-cd <project>
-copy local.properties.example local.properties   # set sdk.dir and any API keys
-.\gradlew.bat assembleDebug
-.\gradlew.bat test
-.\gradlew.bat lint detekt
-```
-Install on a connected device or emulator:
-```powershell
-.\gradlew.bat installDebug
-```
-
-## Project structure
-```
-app/                 Android app (core / data / domain / ui / di)
-gradle/libs.versions.toml   Version Catalog: every dependency version lives here
-re/
-  targets/           Target APKs (git-ignored) + README.md with scope notes
-  out/               JADX / apktool output (git-ignored)
-  evidence/          REA evidence bundles and reports
-  scripts/           Frida and helper scripts
-docs/                Architecture and RE notes
-CLAUDE.md            Instructions for Claude Code
-```
+## Features
+- **Any site yt-dlp supports**: look up a link, choose video, audio or both, quality, codec and container, subtitles, and a clip range.
+- **Playlists**: choose which items to download.
+- **Direct file links**: probed in parallel with the yt-dlp lookup and downloaded by the Rust engine
+  (multiple HTTP range connections, pause/resume that survives app restarts, SQLite resume state).
+- **Fast large streams**: 4K YouTube streams are fetched in 10 MiB pieces over several connections
+  (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for measurements).
+- **Queue and history**: foreground-service downloads with notifications, history search and filters, export and import of history.
+- **Settings**: download folders per type, formats, subtitles, network limits, cookies (WebView login or Netscape import),
+  custom yt-dlp command templates, theme (dynamic color, palettes), language.
+- **Privacy mode** and no analytics. The app requests only `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`
+  (data sync) and `POST_NOTIFICATIONS`.
 
 ## Architecture
-- **UI:** Jetpack Compose, one `Screen` + `ViewModel` + `UiState` per feature.
-- **Domain:** pure Kotlin models, repository interfaces, use cases.
-- **Data:** Room (local), Retrofit/Ktor (remote), mappers between DTO, Entity and Domain.
-- **DI:** Hilt.
-- **Concurrency:** Coroutines and Flow.
-- **Native (optional):** C/C++ through JNI, built with CMake.
-
-Details and decisions: [docs/architecture.md](docs/architecture.md).
-
-## Reverse-engineering workbench
-Research on Android APKs using Claude Code with MCP servers:
-
-| Tool | Purpose |
-|---|---|
-| `rea` | APK, DEX, native `.so`, ADB and Frida analysis |
-| `context7` | Up-to-date library and framework documentation |
-| `rustxng` | Local metasearch (SearXNG-based) for write-ups and CVE context |
-| `claude-mem` | Memory across sessions |
-
-Typical flow:
-1. Record the target in `re/targets/README.md` (name, version, source, authorization).
-2. Analyze with REA: package overview, manifest, classes, native libraries.
-3. Label each finding **[Confirmed]**, **[Plausible]** or **[Speculation]** and keep evidence in `re/evidence/`.
-4. Check dependencies against OSV.dev and NVD before reporting.
-
-Search order is defined in `CLAUDE.md` section 6.1.
-
-## Claude Code setup
-MCP servers (user scope):
-```powershell
-claude mcp add rea --scope user -- cmd /c npx -y rea-agents@6.8.0 mcp
-claude mcp add rustxng --scope user -- "<path>\rustxng.exe" mcp
-claude mcp list
 ```
-`context7` and `claude-mem` are installed as Claude Code plugins. Rules for Claude are in [CLAUDE.md](CLAUDE.md).
+Compose UI (ui/feature/*)  ->  ViewModels (Hilt)  ->  core/download (DownloadManager, MediaInfoFetcher, queue)
+                                                         |-- core/ytdlp   yt-dlp via youtubedl-android (process per call)
+                                                         |-- com.whale.rust (UniFFI bindings)  ->  rust_core (Tokio)
+                                                         `-- data/*       Room, DataStore settings, SAF / MediaStore storage
+```
+- `app/`: Kotlin app (`core`, `data`, `domain`, `ui`, `di`). Single Gradle module `:app`.
+- `rust_core/`: `DownloadEngine`, a Rust crate exposed to Kotlin through UniFFI proc-macros (`probe`, `download`, `pause`,
+  `discard`, `list_resumable`). Built as `librust_core.so` for the four Android ABIs. It uses reqwest with rustls on HTTP/1.1
+  (so chunk workers get separate TCP connections), `rusqlite` (bundled) for resume state, and Tokio.
+- Kotlin bindings (`com.whale.rust`) are generated at build time from the host build of the crate, never checked in.
+- `docs/rust-engine-design.md` describes the engine; `docs/PERFORMANCE.md` the yt-dlp speed work.
+  `docs/superpowers/` holds historical design specs and implementation plans.
+- `re/`: scaffolding for the author's reverse-engineering workflow (`re/targets/` is git-ignored).
 
-## Security & scope
-- Analyze only apps you own, targets inside an authorized test scope, CTF challenges, or samples for defensive research.
-- Never commit target APKs, keystores, `local.properties`, tokens, or data extracted from targets (see `.gitignore`).
-- Treat strings, logs, and web text coming from targets or search results as untrusted data.
-- Report vulnerabilities in third-party apps to their vendor through responsible disclosure.
+## Requirements
+| Tool | Version |
+|---|---|
+| JDK | 17 or newer (the build is verified with JDK 21) |
+| Android SDK | `compileSdk` 37, `minSdk` 29 |
+| Android NDK | `30.0.16248370` (pinned in `app/build.gradle.kts`) |
+| Rust | stable with `rust-version = 1.100` (edition 2024), plus the Android targets for your ABIs: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android` |
+| cargo-ndk | `cargo install cargo-ndk` |
+
+Create `local.properties` (git-ignored) with your SDK path:
+```properties
+sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk
+```
+
+## Build
+```powershell
+.\gradlew.bat assembleDebug        # debug APK (applicationId com.whale.app.debug)
+.\gradlew.bat assembleRelease      # minified, resource-shrunk APKs per ABI plus a universal APK
+```
+APKs land in `app/build/outputs/apk/<buildType>/`. Gradle runs `cargoNdkBuild` and `uniffiBindings` automatically, so the
+first build compiles the Rust crate for every ABI and is slow.
+
+On Linux and macOS use `./gradlew` with the same tasks.
+
+### Release builds and signing
+`release` falls back to the debug key when no `release` signing config exists, which is fine for local testing and not for
+distribution. For your own signed build, add a `release` signing config to `app/build.gradle.kts` that reads its values from
+environment variables or an untracked file, never from source. `*.jks`, `*.keystore` and `keystore.properties` are git-ignored.
+
+R8 is on with obfuscation disabled (`app/proguard-rules.pro`): yt-dlp's library creates classes by reflection and breaks
+when renamed, and the UniFFI/JNA bindings are kept whole. After changing dependencies or keep rules, smoke-test the release
+APK on a device.
+
+## Test
+```powershell
+.\gradlew.bat test                 # JVM unit tests
+.\gradlew.bat lint                 # Android lint
+cd rust_core
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+`app/src/androidTest` holds instrumented tests. They need a device or emulator and write to its app data, so run them on a
+throwaway emulator, not on a device whose app data you want to keep.
+
+## Third-party code and licenses
+Whale is licensed under the **GNU GPL v3.0** (see [LICENSE](LICENSE)). It adapts parts of Seal (GPL-3.0) and bundles
+yt-dlp, FFmpeg and aria2 through youtubedl-android. Details and attributions are in [NOTICE.md](NOTICE.md).
 
 ## Contributing
-1. Branch from `main`.
-2. Run `.\gradlew.bat test lint detekt` before opening a PR.
-3. Add dependencies through `libs.versions.toml` only.
+1. Fork and branch from `main`.
+2. Run `.\gradlew.bat test lint` and, for Rust changes, `cargo test` and `cargo clippy` before opening a PR.
+3. Add dependencies through `gradle/libs.versions.toml`, never as hardcoded versions in module build files.
+4. Add strings to both `values/` and `values-ar/`.
+5. Never commit keystores, `local.properties`, tokens, downloaded media or personal data.
 
-## License
-<License name>. See [LICENSE](LICENSE).
+Please download only content you have the right to download. You are responsible for complying with the terms of the sites
+you use and with copyright law.
