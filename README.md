@@ -53,7 +53,7 @@ sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk
 
 ## Build
 ```powershell
-.\gradlew.bat assembleDebug        # debug APK (applicationId com.whale.app.debug)
+.\gradlew.bat assembleDebug        # debug APK (applicationId com.tdeepvision.whale.debug)
 .\gradlew.bat assembleRelease      # minified, resource-shrunk APKs per ABI plus a universal APK
 ```
 APKs land in `app/build/outputs/apk/<buildType>/`. Gradle runs `cargoNdkBuild` and `uniffiBindings` automatically, so the
@@ -62,9 +62,14 @@ first build compiles the Rust crate for every ABI and is slow.
 On Linux and macOS use `./gradlew` with the same tasks.
 
 ### Release builds and signing
-`release` falls back to the debug key when no `release` signing config exists, which is fine for local testing and not for
-distribution. For your own signed build, add a `release` signing config to `app/build.gradle.kts` that reads its values from
-environment variables or an untracked file, never from source. `*.jks`, `*.keystore` and `keystore.properties` are git-ignored.
+The application id is `com.tdeepvision.whale` (`.debug` suffix for debug builds). The Kotlin package is still `com.whale.app`.
+
+Release signing is read from `keystore.properties` in the repo root (copy `keystore.properties.example`) or from the
+environment variables `WHALE_KEYSTORE_FILE`, `WHALE_KEYSTORE_PASSWORD`, `WHALE_KEY_ALIAS` and `WHALE_KEY_PASSWORD`.
+Create a key with `keytool -genkeypair -v -keystore release.jks -alias whale -keyalg RSA -keysize 4096 -validity 10000`.
+Without all four values the release build falls back to the debug key, which is fine for local testing and not for
+distribution. `*.jks`, `*.keystore` and `keystore.properties` are git-ignored; keep a backup of the keystore, because
+updates must be signed with the same key.
 
 R8 is on with obfuscation disabled (`app/proguard-rules.pro`): yt-dlp's library creates classes by reflection and breaks
 when renamed, and the UniFFI/JNA bindings are kept whole. After changing dependencies or keep rules, smoke-test the release

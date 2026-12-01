@@ -1,4 +1,5 @@
 import org.gradle.process.ExecOperations
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -9,13 +10,23 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Release signing comes from keystore.properties (git-ignored, see keystore.properties.example) or from
+// WHALE_KEYSTORE_FILE / WHALE_KEYSTORE_PASSWORD / WHALE_KEY_ALIAS / WHALE_KEY_PASSWORD. Never commit these.
+val keystoreProperties = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+
+fun signingValue(property: String, environment: String): String? =
+    (keystoreProperties.getProperty(property) ?: System.getenv(environment))?.takeIf { it.isNotBlank() }
+
 android {
+    // The Kotlin package stays com.whale.app; only the installed application id changed.
     namespace = "com.whale.app"
     compileSdk = 37
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "com.whale.app"
+        applicationId = "com.tdeepvision.whale"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -27,14 +38,31 @@ android {
         localeFilters += listOf("ar", "en")
     }
 
+    signingConfigs {
+        val storeFilePath = signingValue("storeFile", "WHALE_KEYSTORE_FILE")
+        val storePass = signingValue("storePassword", "WHALE_KEYSTORE_PASSWORD")
+        val alias = signingValue("keyAlias", "WHALE_KEY_ALIAS")
+        val keyPass = signingValue("keyPassword", "WHALE_KEY_PASSWORD")
+        if (storeFilePath != null && storePass != null && alias != null && keyPass != null) {
+            create("release") {
+                storeFile = rootProject.file(storeFilePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        } else {
+            logger.warn("whale: no release keystore configured, release builds are signed with the debug key.")
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
-            // Until a real keystore is configured, sign release builds with the debug key so the optimized
-            // build can be installed and tested. A published app needs its own release key.
+            // Without a configured keystore, fall back to the debug key so the optimized build can still be
+            // installed and tested. Never distribute an APK signed that way.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true

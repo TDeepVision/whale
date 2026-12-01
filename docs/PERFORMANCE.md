@@ -52,7 +52,7 @@ Phone (Galaxy S24 Ultra, debug build, Wi-Fi, 2026-12-02; first 25 to 45 s of eac
 ## Measuring
 - Debug builds log timings under the tag `WhalePerf`.
 - Debug builds include `BenchReceiver` to time yt-dlp variants over adb:
-  `adb shell am broadcast -f 32 -n com.whale.app.debug/com.whale.app.debug.BenchReceiver --es url URL --es args "-a|-b" --es label NAME --ei repeat 2`
+  `adb shell am broadcast -f 32 -n com.tdeepvision.whale.debug/com.whale.app.debug.BenchReceiver --es url URL --es args "-a|-b" --es label NAME --ei repeat 2`
   (use `--es url none` with `--load-info-json` to time only the download).
 - Judge smoothness on the **release** build (`assembleRelease`, signed with the debug key until a real keystore exists).
   Debug builds are much slower.
