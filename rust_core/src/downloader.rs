@@ -1,7 +1,7 @@
 //! Multi-connection range downloader with pause/resume.
 //!
-//! Flow: probe (GET `Range: bytes=0-0`) → plan chunks → one worker per chunk, each with its own
-//! file handle → a monitor that reports progress every 250 ms and saves offsets every second.
+//! Flow: probe (GET `Range: bytes=0-0`) → plan chunks → one worker per connection, each with its own
+//! file handle, taking chunks from a shared queue → a monitor that reports progress every 250 ms and saves offsets every second.
 //! Invariant: a saved offset never exceeds the bytes already handed to the OS.
 
 use crate::database::{ChunkRow, Db, TaskRow, with_db};
@@ -11,6 +11,7 @@ use crate::parser::{
 use crate::{DownloadObserver, DownloadOutcome, EngineError};
 use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderMap, IF_RANGE, LAST_MODIFIED, RANGE};
 use reqwest::{Client, StatusCode};
+use std::collections::VecDeque;
 use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,9 +25,16 @@ use tokio_util::sync::CancellationToken;
 /// Progress callbacks cross JNI; whale's UI also refreshes every 250 ms.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 const PERSIST_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_CONNECTIONS: u8 = 16;
 /// Below this, more connections cost more in handshakes than they gain.
 const MIN_CHUNK_BYTES: u64 = 512 * 1024;
+/// Large files get more chunks than connections, so one slow connection holds back only its small chunk
+/// while the others keep taking new ones.
+const CHUNKS_PER_CONNECTION: u64 = 4;
+const MIN_QUEUED_CHUNK_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_RETRIES: u32 = 3;
+/// The reported speed is an average over about this long.
+const SPEED_WINDOW: Duration = Duration::from_secs(2);
 
 /// What the server told us about a URL.
 #[derive(Debug, Clone)]
@@ -159,11 +167,13 @@ pub(crate) async fn run(job: Job) -> Result<DownloadOutcome, EngineError> {
     // Stops the monitor on every exit path, including `?` and panics.
     let _monitor_guard = DropGuard::new(monitor, |handle| handle.abort());
 
+    let pending: VecDeque<(usize, u64)> =
+        chunks.iter().enumerate().filter(|(_, c)| c.offset <= c.end).map(|(idx, c)| (idx, c.end)).collect();
+    let connections = usize::from(job.connections.clamp(1, MAX_CONNECTIONS)).min(pending.len());
+    let queue = Arc::new(Mutex::new(pending));
     let mut workers = JoinSet::new();
-    for (idx, chunk) in chunks.iter().enumerate() {
-        if chunk.offset <= chunk.end {
-            workers.spawn(worker(ctx.clone(), idx, chunk.end));
-        }
+    for _ in 0..connections {
+        workers.spawn(worker(ctx.clone(), queue.clone()));
     }
     let mut first_error = None;
     while let Some(joined) = workers.join_next().await {
@@ -264,16 +274,28 @@ async fn run_single(job: &Job, part: &Path) -> Result<DownloadOutcome, EngineErr
     Ok(DownloadOutcome::Completed { path: job.dest.to_string_lossy().into_owned() })
 }
 
-/// Downloads `[progress[idx] ..= end]`, retrying from the current offset on network errors.
-async fn worker(ctx: Arc<Ctx>, idx: usize, end: u64) -> Result<(), EngineError> {
+/// Takes chunks from `queue` until it is empty or the run stops.
+async fn worker(ctx: Arc<Ctx>, queue: Arc<Mutex<VecDeque<(usize, u64)>>>) -> Result<(), EngineError> {
     let mut file = OpenOptions::new().write(true).open(&ctx.part).await?;
+    loop {
+        // The guard must be gone before the await below.
+        let next = crate::lock(&queue).pop_front();
+        match next {
+            Some((idx, end)) if !ctx.stop.is_cancelled() => download_chunk(&ctx, &mut file, idx, end).await?,
+            _ => return Ok(()),
+        }
+    }
+}
+
+/// Downloads `[progress[idx] ..= end]`, retrying from the current offset on network errors.
+async fn download_chunk(ctx: &Ctx, file: &mut File, idx: usize, end: u64) -> Result<(), EngineError> {
     let mut attempt = 0;
     loop {
         let offset = ctx.progress[idx].load(Ordering::Acquire);
         if offset > end || ctx.stop.is_cancelled() {
             return Ok(());
         }
-        match fetch_range(&ctx, &mut file, idx, offset, end).await {
+        match fetch_range(ctx, file, idx, offset, end).await {
             Ok(()) => {}
             Err(e) if e.is_retryable() && attempt < MAX_RETRIES => {
                 // Retries count per stall, not per chunk: progress since the last failure resets them.
@@ -373,12 +395,12 @@ async fn monitor(ctx: Arc<Ctx>) -> ! {
     let mut last_bytes = ctx.downloaded();
     let mut last_time = Instant::now();
     let mut last_save = Instant::now();
+    let mut speed = None;
     loop {
         tick.tick().await;
         let bytes = ctx.downloaded();
-        let elapsed = last_time.elapsed().as_secs_f64();
-        let speed = if elapsed > 0.0 { ((bytes - last_bytes) as f64 / elapsed) as u64 } else { 0 };
-        ctx.report(bytes, speed);
+        speed = smooth_speed(speed, bytes - last_bytes, last_time.elapsed());
+        ctx.report(bytes, speed.unwrap_or(0.0) as u64);
         (last_bytes, last_time) = (bytes, Instant::now());
         if last_save.elapsed() >= PERSIST_INTERVAL {
             // A failed save is retried on the next tick; the final save after the workers reports errors.
@@ -388,8 +410,23 @@ async fn monitor(ctx: Arc<Ctx>) -> ! {
     }
 }
 
+/// Exponential average of the speed; `None` until the first bytes arrive. Data comes in bursts, so the raw
+/// speed of one 250 ms tick jumps around even when the transfer is steady.
+fn smooth_speed(previous: Option<f64>, bytes: u64, elapsed: Duration) -> Option<f64> {
+    let secs = elapsed.as_secs_f64();
+    if secs <= 0.0 || (previous.is_none() && bytes == 0) {
+        return previous;
+    }
+    let now = bytes as f64 / secs;
+    let weight = 1.0 - (-secs / SPEED_WINDOW.as_secs_f64()).exp();
+    Some(previous.map_or(now, |speed| speed + (now - speed) * weight))
+}
+
 fn plan_chunks(total: u64, connections: u8) -> Vec<ChunkRow> {
-    let n = u64::from(connections.clamp(1, 16)).min(total / MIN_CHUNK_BYTES).max(1);
+    let connections = u64::from(connections.clamp(1, MAX_CONNECTIONS));
+    // A single connection gains nothing from a queue.
+    let queued = if connections > 1 { (connections * CHUNKS_PER_CONNECTION).min(total / MIN_QUEUED_CHUNK_BYTES) } else { 1 };
+    let n = connections.min(total / MIN_CHUNK_BYTES).max(queued).max(1);
     let size = total / n;
     (0..n)
         .map(|i| {
@@ -434,16 +471,43 @@ mod tests {
 
     #[test]
     fn chunk_plan_covers_every_byte_once() {
-        for (total, conns) in [(1u64, 8u8), (MIN_CHUNK_BYTES * 3 + 7, 8), (10 * 1024 * 1024 + 1, 16), (5_000_000, 0)] {
+        for (total, conns) in [(1u64, 8u8), (MIN_CHUNK_BYTES * 3 + 7, 8), (10 * 1024 * 1024 + 1, 16), (5_000_000, 0), (4 << 30, 8)] {
             let chunks = plan_chunks(total, conns);
             assert_eq!(chunks[0].start, 0);
             assert_eq!(chunks.last().unwrap().end, total - 1);
             for pair in chunks.windows(2) {
                 assert_eq!(pair[0].end + 1, pair[1].start);
             }
-            assert!(chunks.len() <= 16);
+            assert!(chunks.len() <= 16 * CHUNKS_PER_CONNECTION as usize);
         }
         assert_eq!(plan_chunks(MIN_CHUNK_BYTES * 3 + 7, 8).len(), 3);
         assert_eq!(plan_chunks(1, 8).len(), 1);
+    }
+
+    #[test]
+    fn large_files_are_split_into_a_bounded_queue() {
+        assert_eq!(plan_chunks(4 << 30, 8).len(), 32);
+        assert_eq!(plan_chunks(4 << 30, 255).len(), 64);
+        assert_eq!(plan_chunks(4 << 30, 1).len(), 1);
+        assert_eq!(plan_chunks(20 << 20, 8).len(), 8, "small files keep one chunk per connection");
+    }
+
+    #[test]
+    fn reported_speed_is_steady_for_bursty_data_and_follows_real_changes() {
+        let tick = Duration::from_millis(250);
+        assert_eq!(smooth_speed(None, 0, tick), None);
+        // 1 MB/s on average, delivered in every other tick.
+        let mut speed = None;
+        for i in 0..40 {
+            speed = smooth_speed(speed, if i % 2 == 0 { 500_000 } else { 0 }, tick);
+            if i > 20 {
+                assert!((700_000.0..1_300_000.0).contains(&speed.unwrap()), "{speed:?}");
+            }
+        }
+        // A real stall shows within a few seconds.
+        for _ in 0..24 {
+            speed = smooth_speed(speed, 0, tick);
+        }
+        assert!(speed.unwrap() < 100_000.0, "{speed:?}");
     }
 }

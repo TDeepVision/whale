@@ -31,6 +31,8 @@ struct Conf {
     /// Sends headers, then never sends the body.
     stall: AtomicBool,
     piece_delay_ms: u64,
+    /// Delay per piece for the first ranged request only: one slow connection among fast ones.
+    slow_first_ms: AtomicU64,
 }
 
 impl Default for Conf {
@@ -44,6 +46,7 @@ impl Default for Conf {
             drop_once_after: AtomicU64::new(0),
             stall: AtomicBool::new(false),
             piece_delay_ms: 0,
+            slow_first_ms: AtomicU64::new(0),
         }
     }
 }
@@ -123,6 +126,8 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         tokio::time::sleep(Duration::from_secs(3600)).await;
         return;
     }
+    let is_probe = start == 0 && end == 0;
+    let delay = if is_probe { 0 } else { conf.piece_delay_ms + conf.slow_first_ms.swap(0, Ordering::SeqCst) };
     let (mut pos, end) = (start as usize, end as usize + 1);
     while pos < end {
         let n = (end - pos).min(16 * 1024);
@@ -138,8 +143,8 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         }
         served.fetch_add(n as u64, Ordering::SeqCst);
         pos += n;
-        if conf.piece_delay_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(conf.piece_delay_ms)).await;
+        if delay > 0 {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
         }
     }
 }
@@ -244,6 +249,8 @@ async fn pause_survives_restart_and_resumes_only_missing_bytes() {
     let second = engine(&dir);
     let saved = second.list_resumable().unwrap();
     assert_eq!(saved.len(), 1);
+    // Closed connections may still take a last piece.
+    tokio::time::sleep(Duration::from_millis(200)).await;
     let done_before = saved[0].downloaded;
     assert!(done_before > 0 && done_before < data.len() as u64, "{done_before}");
 
@@ -349,5 +356,82 @@ async fn dropping_the_future_pauses_and_keeps_progress() {
     assert!(saved.len() == 1 && saved[0].downloaded > 0, "{saved:?}");
     let outcome = download(&engine, &server, &dir, 4, Arc::default()).await.unwrap();
     assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+}
+
+/// Records every progress callback so speed and steadiness can be checked.
+#[derive(Default)]
+struct SpeedLog(Mutex<Vec<(Instant, u64, u64)>>);
+
+impl DownloadObserver for SpeedLog {
+    fn on_progress(&self, _: String, downloaded: u64, _: Option<u64>, speed_bps: u64) -> Result<(), ObserverError> {
+        self.0.lock().unwrap().push((Instant::now(), downloaded, speed_bps));
+        Ok(())
+    }
+}
+
+/// Measures the engine's own ceiling: `cargo test --release -- --ignored --nocapture throughput`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "benchmark"]
+async fn throughput_on_localhost() {
+    let data = body(1024 * 1024 * 1024);
+    for connections in [1, 4, 8, 8, 8] {
+        let dir = temp_dir("bench");
+        let server = Server::start(data.clone(), Conf::default()).await;
+        let log = Arc::new(SpeedLog::default());
+        let start = Instant::now();
+        engine(&dir)
+            .download("t1".into(), server.url(), out_dir(&dir), "f.bin".into(), connections, log.clone())
+            .await
+            .unwrap();
+        let secs = start.elapsed().as_secs_f64();
+        let shown: Vec<f64> = log.0.lock().unwrap().iter().map(|s| s.2 as f64 / 1e6).filter(|s| *s > 0.0).collect();
+        let mean = shown.iter().sum::<f64>() / shown.len() as f64;
+        let cv = (shown.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / shown.len() as f64).sqrt() / mean;
+        println!("connections={connections}: {:.0} MB/s, shown-speed cv {cv:.2} over {} ticks", data.len() as f64 / 1e6 / secs, shown.len());
+        assert_file(&dir, &data);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Old saved state may hold any number of chunks; a smaller connection count must still finish all of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_chunks_complete_and_resume_with_fewer_connections() {
+    let dir = temp_dir("queue");
+    let data = body(40 * 1024 * 1024 + 7);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 1, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    assert_eq!(download_then_pause(&engine, &server, &dir, Duration::from_millis(400)).await, DownloadOutcome::Paused);
+    let done_before = engine.list_resumable().unwrap()[0].downloaded;
+    // Closed connections may still take a last piece.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let served_before = server.served.load(Ordering::SeqCst);
+
+    let outcome = download(&engine, &server, &dir, 2, Arc::default()).await.unwrap();
+
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    assert_eq!(server.served.load(Ordering::SeqCst) - served_before, data.len() as u64 - done_before);
+}
+
+/// Measures how long one slow connection holds up the others (run with `--nocapture`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "benchmark"]
+async fn one_slow_connection() {
+    let data = body(128 * 1024 * 1024);
+    let dir = temp_dir("slow");
+    // Fast connections: 16 KiB per ~15 ms timer tick. The slow one needs 4 times as long.
+    let conf = Conf { piece_delay_ms: 5, slow_first_ms: AtomicU64::new(50), ..Conf::default() };
+    let server = Server::start(data.clone(), conf).await;
+    let log = Arc::new(SpeedLog::default());
+    let start = Instant::now();
+    engine(&dir)
+        .download("t1".into(), server.url(), out_dir(&dir), "f.bin".into(), 4, log.clone())
+        .await
+        .unwrap();
+    let log = log.0.lock().unwrap();
+    let peak = log.iter().map(|s| s.2).max().unwrap();
+    let below_half = log.iter().filter(|s| s.2 < peak / 2).count();
+    println!("took {:.1} s, {below_half} of {} ticks below half speed", start.elapsed().as_secs_f64(), log.len());
     assert_file(&dir, &data);
 }

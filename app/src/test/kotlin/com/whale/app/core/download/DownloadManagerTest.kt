@@ -5,6 +5,7 @@ import com.whale.app.core.ytdlp.DownloadEnvironment
 import com.whale.app.core.ytdlp.DownloadPlan
 import com.whale.app.core.ytdlp.YtDlpClient
 import com.whale.app.core.ytdlp.YtDlpUpdateResult
+import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.MediaInfo
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.core.ytdlp.model.YtDlpJson
@@ -12,6 +13,7 @@ import com.whale.app.data.db.DownloadHistoryDao
 import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
+import com.whale.app.domain.model.VideoResolutionPreference
 import com.whale.app.domain.model.YtDlpChannel
 import com.whale.rust.DownloadOutcome
 import com.whale.rust.EngineException
@@ -63,6 +65,13 @@ class DownloadManagerTest {
             return infoResult.map { videoJson(it) }
         }
 
+        var reselectCount = 0
+        var reselected: VideoInfo? = null
+        override suspend fun reselectJson(infoJsonPath: String, settings: DownloadSettings, env: DownloadEnvironment): Result<String> {
+            reselectCount++
+            return reselected?.let { Result.success(videoJson(it)) } ?: Result.failure(IllegalStateException("not set"))
+        }
+
         override suspend fun download(plan: DownloadPlan, processId: String, onProgress: (Float, String) -> Unit): Result<String> {
             downloads += plan
             return downloadBlock(plan, onProgress)
@@ -100,8 +109,10 @@ class DownloadManagerTest {
         override fun cleanup(taskId: String) { cleaned += taskId }
         override fun cleanupAll() { cleaned += "*" }
         override fun clearTempFiles(activeTaskIds: Set<String>) = 0
-        override fun saveInfoJson(key: String, json: String) = "/info/${key.hashCode()}.json"
-        override fun deleteInfoJson(path: String) = Unit
+        val infoJson = mutableMapOf<String, String>()
+        override fun saveInfoJson(key: String, json: String) = "/info/${key.hashCode()}.json".also { infoJson[it] = json }
+        override fun readInfoJson(path: String) = infoJson[path]
+        override fun deleteInfoJson(path: String) { infoJson.remove(path) }
     }
 
     private class FakeExporter : OutputExporter {
@@ -844,5 +855,162 @@ class DownloadManagerTest {
 
         assertTrue(result.getOrThrow().info is VideoInfo)
         assertEquals(1, f.client.fetchCount) // a playlist item always needs its own video lookup
+    }
+
+    /** A dubbed video: the lookup may resolve to the audio stream, but the formats include video. */
+    private val dubbed = video.copy(
+        vcodec = "none",
+        formatId = "251-7",
+        fileSize = 4.0,
+        formats = listOf(
+            Format(formatId = "251-7", ext = "webm", vcodec = "none", acodec = "opus", fileSize = 4.0),
+            Format(formatId = "315", ext = "webm", vcodec = "vp9", acodec = "none", fileSize = 900.0),
+        ),
+    )
+
+    @Test
+    fun `an audio download followed by a video download of the same link downloads video without a second lookup`() = runTest {
+        val f = Fixture(this).apply { client.infoResult = Result.success(dubbed) }
+        val audio = DownloadSettings(extractAudio = true)
+
+        f.fetcher.prefetch("https://e.com/v", audio)
+        advanceUntilIdle()
+        f.manager.enqueue(request(settings = audio))
+        advanceUntilIdle()
+        f.manager.enqueue(request(settings = DownloadSettings())) // Auto
+        advanceUntilIdle()
+        val fetched = f.fetcher.fetch("https://e.com/v", DownloadSettings()).getOrThrow() // Custom, suggested formats
+        f.manager.enqueue(request(info = fetched.info as VideoInfo))
+        advanceUntilIdle()
+
+        val plans = f.client.downloads
+        assertEquals(listOf(true, false, false), plans.map { it.isAudio })
+        assertEquals(listOf(true, false, false), plans.map { "-x" in it.args })
+        assertEquals(1, f.client.mediaFetchCount + f.client.fetchCount)
+        // The audio task shows the audio size, even though one lookup serves both types.
+        assertEquals(4.0, f.manager.tasks.value.first().sizeBytes!!, 0.0)
+    }
+
+    @Test
+    fun `yt-dlp progress shows a steady speed without the byte counters`() = runTest {
+        val f = Fixture(this).apply {
+            client.downloadBlock = { _, onProgress ->
+                onProgress(1f, "[download]   1.0% of  100.00MiB at    1.00MiB/s ETA 01:39 {1048576/104857600}")
+                awaitCancellation()
+            }
+        }
+        val id = f.manager.enqueue(request(info = video))
+        runCurrent()
+
+        assertEquals("[download]   1.0% of  100.00MiB at    1.00MiB/s ETA 01:39", (f.state(id) as DownloadState.Running).line)
+        f.manager.cancel(id)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `changing the quality after the lookup picks the formats again without asking the site`() = runTest {
+        val low = Format(formatId = "303", ext = "webm", vcodec = "vp9", acodec = "none", fileSize = 100.0)
+        val high = Format(formatId = "315", ext = "webm", vcodec = "vp9", acodec = "none", fileSize = 900.0)
+        val found = video.copy(originalUrl = "https://e.com/o", formats = listOf(low, high), requestedFormats = listOf(high))
+        val f = Fixture(this).apply {
+            client.infoResult = Result.success(found)
+            client.reselected = found.copy(originalUrl = null, requestedFormats = listOf(low))
+        }
+        val hd = DownloadSettings(videoResolution = VideoResolutionPreference.P1080)
+
+        f.fetcher.prefetch("https://e.com/v", DownloadSettings())
+        val info = f.fetcher.fetch("https://e.com/v", hd).getOrThrow().info as VideoInfo
+        f.fetcher.fetch("https://e.com/v", hd)
+        val before = f.fetcher.fetch("https://e.com/v", DownloadSettings()).getOrThrow().info as VideoInfo
+
+        assertEquals(listOf("303"), info.requestedFormats!!.map { it.formatId })
+        assertEquals("https://e.com/o", info.sourceUrl)
+        assertEquals(listOf("315"), before.requestedFormats!!.map { it.formatId })
+        assertEquals(1, f.client.mediaFetchCount)
+        assertEquals(1, f.client.reselectCount)
+    }
+
+    @Test
+    fun `a failed new pick shows no stale formats`() = runTest {
+        val high = Format(formatId = "315", ext = "webm", vcodec = "vp9", acodec = "none")
+        val f = Fixture(this).apply { client.infoResult = Result.success(video.copy(formats = listOf(high), requestedFormats = listOf(high))) }
+
+        f.fetcher.prefetch("https://e.com/v", DownloadSettings())
+        val info = f.fetcher.fetch("https://e.com/v", DownloadSettings(videoResolution = VideoResolutionPreference.P480)).getOrThrow().info
+
+        assertEquals(null, (info as VideoInfo).requestedFormats)
+        assertEquals(1, info.formats!!.size)
+    }
+
+    private val bigJson = """{"formats":[
+        {"format_id":"251","url":"https://r1.googlevideo.com/a?x=1","protocol":"https","filesize":9000000,"downloader_options":{"http_chunk_size":10485760}},
+        {"format_id":"315","url":"https://r1.googlevideo.com/v?x=1","protocol":"https","filesize":943718400,"downloader_options":{"http_chunk_size":10485760}}]}"""
+    private val big = video.copy(requestedFormats = listOf(
+        Format(formatId = "315", vcodec = "vp9", acodec = "none"), Format(formatId = "251", vcodec = "none", acodec = "opus"),
+    ))
+
+    private fun TestScope.bigDownload(f: Fixture, settings: DownloadSettings = DownloadSettings()): String {
+        f.storage.infoJson["/info/big.json"] = bigJson
+        val id = f.manager.enqueue(request(info = big, settings = settings).copy(infoJsonPath = "/info/big.json"))
+        advanceUntilIdle()
+        return id
+    }
+
+    @Test
+    fun `a large YouTube stream is fetched in parallel pieces of the chosen formats`() = runTest {
+        val f = Fixture(this)
+        var used: String? = null
+        f.client.downloadBlock = { plan, _ -> used = f.storage.infoJson[plan.infoJsonPath]; Result.success("") }
+
+        val id = bigDownload(f)
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        val args = f.client.downloads.single().args
+        assertEquals("315+251", args[args.indexOf("-f") + 1])
+        assertTrue("--abort-on-unavailable-fragments" in args)
+        assertEquals("8", args[args.indexOf("--concurrent-fragments") + 1])
+        assertTrue(used!!.contains("range=0-10485759"))
+        assertEquals(setOf("/info/big.json"), f.storage.infoJson.keys) // the rewritten copy is removed again
+    }
+
+    @Test
+    fun `failing pieces fall back to the plain download`() = runTest {
+        val f = Fixture(this)
+        var attempt = 0
+        f.client.downloadBlock = { _, _ ->
+            if (++attempt == 1) Result.failure(RuntimeException("ValueError: write to closed file")) else Result.success("")
+        }
+
+        val id = bigDownload(f)
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(2, f.client.downloads.size)
+        assertEquals("/info/big.json", f.client.downloads[1].infoJsonPath)
+        assertFalse("--abort-on-unavailable-fragments" in f.client.downloads[1].args)
+    }
+
+    @Test
+    fun `a postprocessing error after parallel pieces does not download again`() = runTest {
+        val f = Fixture(this)
+        f.client.downloadBlock = { _, _ -> Result.failure(RuntimeException("ERROR: Postprocessing: Conversion failed!")) }
+
+        val id = bigDownload(f)
+
+        assertTrue(f.state(id) is DownloadState.Failed)
+        assertEquals(1, f.client.downloads.size)
+    }
+
+    @Test
+    fun `audio, aria2c, speed limits and a single connection keep the plain download`() = runTest {
+        listOf(
+            DownloadSettings(extractAudio = true),
+            DownloadSettings(useAria2c = true),
+            DownloadSettings(rateLimit = true),
+            DownloadSettings(concurrentFragments = 1),
+        ).forEach { settings ->
+            val f = Fixture(this)
+            bigDownload(f, settings)
+            assertEquals("/info/big.json", f.client.downloads.single().infoJsonPath)
+        }
     }
 }

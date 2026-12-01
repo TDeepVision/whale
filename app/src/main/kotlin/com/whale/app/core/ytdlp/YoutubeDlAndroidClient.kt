@@ -67,6 +67,13 @@ class YoutubeDlAndroidClient @Inject constructor(
         playlistItem: Int,
     ): Result<String> = runInfo(url, YtDlpCommandBuilder.videoInfoArgs(settings, env, playlistItem))
 
+    override suspend fun reselectJson(
+        infoJsonPath: String,
+        settings: DownloadSettings,
+        env: DownloadEnvironment,
+    ): Result<String> =
+        execute(emptyList(), YtDlpCommandBuilder.reselectArgs(infoJsonPath, settings, env), "info-${UUID.randomUUID()}", null)
+
     override suspend fun download(
         plan: DownloadPlan,
         processId: String,

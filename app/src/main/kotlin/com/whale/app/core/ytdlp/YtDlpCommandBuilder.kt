@@ -2,6 +2,7 @@
 // generated yt-dlp arguments can be unit-tested without Android.
 package com.whale.app.core.ytdlp
 
+import com.whale.app.core.download.ProgressSmoother
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
@@ -47,7 +48,10 @@ object YtDlpCommandBuilder {
         "The custom command template is empty. Edit it in Settings > Custom command."
     private val YT_DLP_NAMES = setOf("yt-dlp", "yt_dlp", "youtube-dl")
 
-    /** Arguments for `--dump-single-json` on a playlist URL (flat listing, no format resolution). */
+    /**
+     * Arguments for `--dump-single-json` on a playlist URL (flat listing, no format resolution).
+     * Lookups never pass `-x`: one lookup serves both audio and video downloads of the same link.
+     */
     fun playlistInfoArgs(settings: DownloadSettings, env: DownloadEnvironment): List<String> =
         buildArgs {
             addCommon(env)
@@ -56,7 +60,6 @@ object YtDlpCommandBuilder {
             opt("-o", OutputTemplates.BASENAME)
             opt("-R", "1")
             opt("--socket-timeout", SOCKET_TIMEOUT_SECONDS)
-            if (settings.extractAudio) opt("-x")
             addFormatSorter(settings, sorter(settings, env))
             addNetworkOptions(settings, env)
             if (settings.restrictFilenames) opt("--restrict-filenames")
@@ -71,7 +74,6 @@ object YtDlpCommandBuilder {
         addCommon(env)
         opt("-o", OutputTemplates.BASENAME)
         if (settings.restrictFilenames) opt("--restrict-filenames")
-        if (settings.extractAudio) opt("-x")
         addFormatSorter(settings, sorter(settings, env))
         addNetworkOptions(settings, env)
         if (settings.autoSubtitle) {
@@ -88,6 +90,24 @@ object YtDlpCommandBuilder {
         opt("--no-playlist")
         opt("--socket-timeout", SOCKET_TIMEOUT_SECONDS)
     }
+
+    /** Arguments for picking the default formats again from a saved lookup (no network). */
+    fun reselectArgs(infoJsonPath: String, settings: DownloadSettings, env: DownloadEnvironment): List<String> = buildArgs {
+        addCommon(env)
+        opt("-o", OutputTemplates.BASENAME)
+        addFormatSorter(settings, sorter(settings, env))
+        opt("--load-info-json", infoJsonPath)
+        opt("--dump-single-json")
+        opt("--no-playlist")
+    }
+
+    /** What decides which formats yt-dlp picks by default. A saved lookup only shows the pick for these settings. */
+    fun selectionKey(settings: DownloadSettings, av1HardwareDecoding: Boolean): String =
+        if (settings.customFormatSorting && settings.sortingFields.isNotEmpty()) {
+            settings.sortingFields
+        } else {
+            joinNotEmpty(videoSorter(settings, av1HardwareDecoding), audioSorter(settings))
+        }
 
     /**
      * Builds the download command for [info].
@@ -112,7 +132,7 @@ object YtDlpCommandBuilder {
             return Result.failure(AlreadyDownloadedException(info.id))
         }
 
-        val isAudio = settings.extractAudio || info.vcodec == "none"
+        val isAudio = settings.extractAudio || !info.hasVideo
         val baseDir = env.stagingDir
         val pathBuilder = StringBuilder(baseDir)
         val outputPrefix = StringBuilder()
@@ -121,6 +141,7 @@ object YtDlpCommandBuilder {
         val args = buildArgs {
             addCommon(env)
             opt("--no-mtime")
+            opt("--progress-template", "download:" + ProgressSmoother.TEMPLATE)
             if (settings.useCookies) addCookies(settings, env)
             if (settings.restrictFilenames) opt("--restrict-filenames")
             if (settings.useProxy) opt("--proxy", settings.proxyUrl)
@@ -307,12 +328,12 @@ object YtDlpCommandBuilder {
 
     /** Combined video + audio sort expression used for `-S`. */
     fun sorter(settings: DownloadSettings, env: DownloadEnvironment): String =
-        joinNotEmpty(videoSorter(settings, env), audioSorter(settings))
+        joinNotEmpty(videoSorter(settings, env.av1HardwareDecoding), audioSorter(settings))
 
-    private fun videoSorter(settings: DownloadSettings, env: DownloadEnvironment): String {
+    private fun videoSorter(settings: DownloadSettings, av1HardwareDecoding: Boolean): String {
         val codec = when (settings.videoCodec) {
             VideoCodecPreference.Compatibility -> "proto,vcodec:h264,ext"
-            VideoCodecPreference.Quality -> if (env.av1HardwareDecoding) "vcodec:av01" else "vcodec:vp9.2"
+            VideoCodecPreference.Quality -> if (av1HardwareDecoding) "vcodec:av01" else "vcodec:vp9.2"
             VideoCodecPreference.Any -> ""
         }
         return joinNotEmpty(codec, settings.videoResolution.sortField)

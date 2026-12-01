@@ -38,8 +38,17 @@ data class FormatSelection(val selected: List<Format> = emptyList()) {
     val approxSizeBytes: Double? get() = selected.mapNotNull { it.sizeBytes }.takeIf { it.isNotEmpty() }?.sum()
 
     companion object {
-        /** The formats yt-dlp would pick by default for [info]. */
-        fun suggested(info: VideoInfo): FormatSelection {
+        /**
+         * The formats yt-dlp would pick by default for [info]: for [audioOnly] the best audio stream (`-x` means
+         * `bestaudio/best`), otherwise the ones the lookup picked.
+         */
+        fun suggested(info: VideoInfo, audioOnly: Boolean): FormatSelection {
+            if (audioOnly) {
+                // yt-dlp lists formats from worst to best.
+                val usable = info.formats.orEmpty().filter { it.isDownloadable }
+                (usable.lastOrNull { it.isAudioOnly } ?: usable.lastOrNull { it.isCombined })
+                    ?.let { return FormatSelection(listOf(it)) }
+            }
             val formats = info.requestedFormats?.takeIf { it.isNotEmpty() }
                 ?: info.requestedDownloads?.firstOrNull()?.let { download ->
                     download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download.toFormat())

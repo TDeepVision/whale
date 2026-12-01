@@ -45,6 +45,9 @@ class AndroidDownloadStorage @Inject constructor(
         return file.absolutePath
     }
 
+    override fun readInfoJson(path: String): String? =
+        File(path).takeIf { it.parentFile == infoDir && it.isFile }?.readText()
+
     override fun deleteInfoJson(path: String) {
         File(path).takeIf { it.parentFile == infoDir }?.delete()
     }
