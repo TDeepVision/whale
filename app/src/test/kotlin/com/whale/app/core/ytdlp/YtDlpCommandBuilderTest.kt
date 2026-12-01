@@ -1,5 +1,6 @@
 package com.whale.app.core.ytdlp
 
+import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.AudioQualityPreference
@@ -277,5 +278,41 @@ class YtDlpCommandBuilderTest {
             DownloadRequestOptions(playlistUrl = "https://e.com/list", playlistItem = 2), env, infoJsonPath = "/info/a.json",
         ).getOrThrow()
         assertNull(playlistEntry.infoJsonPath)
+    }
+
+    @Test
+    fun `a video request stays video when the lookup had picked an audio stream`() {
+        val audioPicked = video.copy(
+            vcodec = "none",
+            formatId = "251-7",
+            formats = listOf(
+                Format(formatId = "251-7", ext = "webm", vcodec = "none", acodec = "opus"),
+                Format(formatId = "315", ext = "webm", vcodec = "vp9", acodec = "none"),
+            ),
+        )
+
+        val auto = plan(DownloadSettings(videoResolution = VideoResolutionPreference.P1080), info = audioPicked)
+        assertFalse(auto.isAudio)
+        assertFalse("-x" in auto.args)
+        assertTrue(auto.args.valueOf("-S")!!.contains("res:1080"))
+
+        val picked = plan(options = DownloadRequestOptions(formatId = "315+251-7"), info = audioPicked)
+        assertFalse(picked.isAudio)
+        assertEquals("315+251-7", picked.args.valueOf("-f"))
+    }
+
+    @Test
+    fun `a link that only offers audio is downloaded as audio`() {
+        val track = video.copy(vcodec = "none", formats = listOf(Format(formatId = "mp3", ext = "mp3", vcodec = "none", acodec = "mp3")))
+
+        assertTrue(plan(info = track).isAudio)
+    }
+
+    @Test
+    fun `lookups are the same for audio and video`() {
+        val audio = DownloadSettings(extractAudio = true)
+
+        assertEquals(YtDlpCommandBuilder.playlistInfoArgs(DownloadSettings(), env), YtDlpCommandBuilder.playlistInfoArgs(audio, env))
+        assertEquals(YtDlpCommandBuilder.videoInfoArgs(DownloadSettings(), env), YtDlpCommandBuilder.videoInfoArgs(audio, env))
     }
 }

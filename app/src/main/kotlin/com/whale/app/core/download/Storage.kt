@@ -25,6 +25,9 @@ interface DownloadStorage {
     /** Saves a lookup result so a later download can start from it. Returns the file path. */
     fun saveInfoJson(key: String, json: String): String
 
+    /** A saved lookup result, or null when it is gone. */
+    fun readInfoJson(path: String): String?
+
     fun deleteInfoJson(path: String)
 
     fun stagingDir(taskId: String): File

@@ -3,6 +3,7 @@ package com.whale.app.core.download
 import com.whale.app.core.device.DeviceCapabilities
 import com.whale.app.core.diagnostics.PerfLog
 import com.whale.app.core.ytdlp.YtDlpClient
+import com.whale.app.core.ytdlp.YtDlpCommandBuilder
 import com.whale.app.core.ytdlp.model.MediaInfo
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.core.ytdlp.model.YtDlpJson
@@ -36,7 +37,15 @@ class MediaInfoFetcher @Inject constructor(
     @ApplicationScope private val scope: CoroutineScope,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
-    private class Entry(val deferred: Deferred<Result<FetchedInfo>>, val createdAtMillis: Long)
+    private class Entry(
+        val deferred: Deferred<Result<FetchedInfo>>,
+        val createdAtMillis: Long,
+        /** The selection settings the lookup ran with; its default formats are only right for these. */
+        val selection: String,
+    ) {
+        /** The same lookup with the default formats of other selection settings. Guarded by [entries]. */
+        val reselected = HashMap<String, Deferred<FetchedInfo>>()
+    }
 
     /** Access-ordered, so the least recently used lookups are evicted first. */
     private val entries = object : LinkedHashMap<String, Entry>(MAX_ENTRIES, 0.75f, true) {
@@ -55,8 +64,10 @@ class MediaInfoFetcher @Inject constructor(
     }
 
     /** Result for a link: instant when already looked up, otherwise waits for the running lookup. */
-    suspend fun fetch(url: String, settings: DownloadSettings): Result<FetchedInfo> =
-        getOrStart(url, settings).deferred.await()
+    suspend fun fetch(url: String, settings: DownloadSettings): Result<FetchedInfo> {
+        val entry = getOrStart(url, settings)
+        return entry.deferred.await().map { forSelection(entry, it, settings) }
+    }
 
     /** Stops a lookup that is still running (for example when the user edited the link). */
     fun cancel(url: String, settings: DownloadSettings) {
@@ -77,11 +88,46 @@ class MediaInfoFetcher @Inject constructor(
     suspend fun fetchVideo(url: String, settings: DownloadSettings, playlistItem: Int): Result<FetchedInfo> {
         if (playlistItem == 0) {
             existing(url, settings)?.let { shared ->
-                val result = shared.deferred.await()
-                if (result.getOrNull()?.info is VideoInfo) return result
+                val fetched = shared.deferred.await().getOrNull()
+                if (fetched?.info is VideoInfo) return Result.success(forSelection(shared, fetched, settings))
             }
         }
         return lookup(url, settings, playlistItem, flat = false)
+    }
+
+    /**
+     * The link may have been looked up before the user changed the type, quality or codec. The formats are the same,
+     * but the ones picked by default are not, so they are picked again from the saved lookup.
+     */
+    private suspend fun forSelection(entry: Entry, fetched: FetchedInfo, settings: DownloadSettings): FetchedInfo {
+        val video = fetched.info as? VideoInfo ?: return fetched
+        val wanted = YtDlpCommandBuilder.selectionKey(settings, device.av1HardwareDecoding)
+        if (wanted == entry.selection) return fetched
+        return synchronized(entries) {
+            entry.reselected.getOrPut(wanted) { scope.async(io) { fetched.copy(info = reselect(video, fetched.jsonPath, settings)) } }
+        }.await()
+    }
+
+    private suspend fun reselect(video: VideoInfo, jsonPath: String, settings: DownloadSettings): VideoInfo {
+        val scratch = "info-${UUID.randomUUID()}"
+        val picked = try {
+            client.reselectJson(jsonPath, settings, storage.environment(scratch, device.av1HardwareDecoding))
+                .mapCatching { YtDlpJson.decodeFromString<VideoInfo>(it) }
+                .getOrNull()
+        } finally {
+            storage.cleanup(scratch)
+        }
+        // Without a new pick, show none rather than one the download would not use.
+        return video.copy(
+            formats = picked?.formats ?: video.formats,
+            formatId = picked?.formatId,
+            vcodec = picked?.vcodec ?: video.vcodec,
+            acodec = picked?.acodec ?: video.acodec,
+            fileSize = picked?.fileSize,
+            fileSizeApprox = picked?.fileSizeApprox,
+            requestedFormats = picked?.requestedFormats,
+            requestedDownloads = picked?.requestedDownloads,
+        )
     }
 
     private fun existing(url: String, settings: DownloadSettings): Entry? =
@@ -93,6 +139,7 @@ class MediaInfoFetcher @Inject constructor(
         val entry = Entry(
             deferred = scope.async(io) { lookup(url, settings, playlistItem = 0, flat = true) },
             createdAtMillis = PerfLog.now(),
+            selection = YtDlpCommandBuilder.selectionKey(settings, device.av1HardwareDecoding),
         )
         entries[key] = entry
         entry
@@ -126,7 +173,7 @@ class MediaInfoFetcher @Inject constructor(
         }
     }
 
-    /** Only settings that change what the site returns belong in the key; others re-sort at download time. */
+    /** Only settings that change what the site returns belong in the key; others only change the default pick. */
     private fun keyOf(url: String, settings: DownloadSettings): String = listOf(
         url.trim(), settings.useCookies, settings.useProxy, settings.proxyUrl, settings.forceIpv4, settings.userAgent,
     ).joinToString("\u0000")

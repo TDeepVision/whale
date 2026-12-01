@@ -296,22 +296,7 @@ class DownloadViewModel @Inject constructor(
         viewModelScope.launch {
             val settings = repository.currentDownloadSettings()
             val app = repository.currentAppSettings()
-            val selection = sheet.selection
-            val request = DownloadRequest(
-                url = UrlInput.normalize(local.value.url),
-                settings = withSubtitles(
-                    settings.copy(extractAudio = settings.extractAudio || selection.isAudioOnly),
-                    sheet.subtitles,
-                ),
-                options = DownloadRequestOptions(
-                    formatId = selection.formatIdString,
-                    mergeAudioStreams = app.mergeAudioStream && selection.mergeAudioStreams,
-                    videoClips = if (app.videoClip) listOfNotNull(sheet.clip) else emptyList(),
-                ),
-                info = sheet.info.copy(fileSize = selection.approxSizeBytes ?: sheet.info.approxSizeBytes),
-                infoJsonPath = sheet.jsonPath,
-            )
-            manager.enqueue(request)
+            manager.enqueue(formatsRequest(UrlInput.normalize(local.value.url), settings, app, sheet))
             local.update { it.copy(url = "", sheet = Sheet.None) }
         }
     }

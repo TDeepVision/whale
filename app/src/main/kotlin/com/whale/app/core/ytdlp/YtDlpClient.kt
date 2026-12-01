@@ -32,6 +32,12 @@ interface YtDlpClient {
     ): Result<String>
 
     /**
+     * Picks the default formats again for [settings] from the lookup saved at [infoJsonPath], without asking the
+     * site. Returns the same JSON shape as [fetchVideoJson].
+     */
+    suspend fun reselectJson(infoJsonPath: String, settings: DownloadSettings, env: DownloadEnvironment): Result<String>
+
+    /**
      * Runs the download described by [plan]. [processId] identifies the process; progress is reported
      * as a percentage (0..100) with the latest output line. Returns yt-dlp's stdout.
      */

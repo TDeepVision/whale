@@ -71,6 +71,15 @@ data class VideoInfo(
     /** Approximate size in bytes, or null if unknown. */
     val approxSizeBytes: Double? get() = fileSize ?: fileSizeApprox
 
+    /**
+     * False only when the link offers no video at all. The top-level [vcodec] describes the streams yt-dlp
+     * happened to pick during the lookup, so it only counts when there is no format list.
+     */
+    val hasVideo: Boolean
+        get() = formats.orEmpty().filter { it.isDownloadable }.let { usable ->
+            if (usable.isEmpty()) vcodec != "none" else usable.any { !it.isAudioOnly }
+        }
+
     /** URL to re-fetch this video, preferring the original URL. */
     val sourceUrl: String? get() = originalUrl ?: webpageUrl
 }

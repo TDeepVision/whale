@@ -100,7 +100,8 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
 
     val info = current.info
     val groups = FormatGroups.of(info)
-    val suggested = FormatSelection.suggested(info)
+    val audioMode = state.settings.extractAudio
+    val suggested = FormatSelection.suggested(info, audioMode)
     val suggestedTitle = suggested.selected.joinToString(" + ") { it.format ?: it.formatId.orEmpty() }
         .isolateLtr()
         .ifEmpty { info.title }
@@ -236,15 +237,10 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
                 }
             }
 
-            formatSection(
-                key = "audio",
-                titleRes = R.string.format_audio,
-                formats = groups.audioOnly,
-                selection = current.selection,
-                expanded = audioExpanded,
-                onExpand = { audioExpanded = true },
-                onToggle = viewModel::onFormatToggled,
-            )
+            // The streams that match the chosen type come first: a dubbed video can have 60 audio formats.
+            if (audioMode) {
+                audioSection(groups, current.selection, audioExpanded, { audioExpanded = true }, viewModel::onFormatToggled)
+            }
             formatSection(
                 key = "video",
                 titleRes = R.string.format_video_only,
@@ -263,6 +259,9 @@ fun FormatPage(viewModel: DownloadViewModel, onClose: () -> Unit) {
                 onExpand = { combinedExpanded = true },
                 onToggle = viewModel::onFormatToggled,
             )
+            if (!audioMode) {
+                audioSection(groups, current.selection, audioExpanded, { audioExpanded = true }, viewModel::onFormatToggled)
+            }
         }
     }
 
@@ -364,6 +363,14 @@ private fun VideoCard(
         }
     }
 }
+
+private fun LazyGridScope.audioSection(
+    groups: FormatGroups,
+    selection: FormatSelection,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onToggle: (Format) -> Unit,
+) = formatSection("audio", R.string.format_audio, groups.audioOnly, selection, expanded, onExpand, onToggle)
 
 private fun LazyGridScope.formatSection(
     key: String,

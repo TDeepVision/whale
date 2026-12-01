@@ -3,6 +3,9 @@ package com.whale.app.core.download
 import com.whale.app.core.device.DeviceCapabilities
 import com.whale.app.core.diagnostics.PerfLog
 import com.whale.app.core.ytdlp.AlreadyDownloadedException
+import com.whale.app.core.ytdlp.DownloadEnvironment
+import com.whale.app.core.ytdlp.DownloadPlan
+import com.whale.app.core.ytdlp.RangeFragments
 import com.whale.app.core.ytdlp.YtDlpClient
 import com.whale.app.core.ytdlp.YtDlpCommandBuilder
 import com.whale.app.core.ytdlp.model.VideoInfo
@@ -11,6 +14,7 @@ import com.whale.app.data.db.DownloadedVideoEntity
 import com.whale.app.di.ApplicationScope
 import com.whale.app.di.IoDispatcher
 import com.whale.app.domain.model.DownloadSettings
+import com.whale.app.domain.model.FormatSelection
 import com.whale.app.ui.util.formatBytes
 import com.whale.rust.DownloadEngineInterface
 import com.whale.rust.DownloadObserver
@@ -232,7 +236,15 @@ class DownloadManager @Inject constructor(
         setState(taskId, DownloadState.Running(0f, ""))
         val onProgress = progressReporter(taskId)
         val downloadStart = PerfLog.now()
-        var result = client.download(plan, taskId, onProgress)
+        val parallel = parallelPlan(taskId, plan, info, request, env)
+        var result = try {
+            client.download(parallel ?: plan, taskId, onProgress)
+        } finally {
+            parallel?.infoJsonPath?.let { storage.deleteInfoJson(it) }
+        }
+        if (parallel != null && isTransferFailure(result.exceptionOrNull())) {
+            result = client.download(plan, taskId, onProgress)
+        }
         PerfLog.since("task: yt-dlp download + postprocessing", downloadStart)
         if (plan.infoJsonPath != null && result.isFailure && looksLikeExpiredLink(result.exceptionOrNull())) {
             // The saved info is old and the stream links in it stopped working: extract again from the URL.
@@ -255,6 +267,34 @@ class DownloadManager @Inject constructor(
         if (!settings.privateMode) recordHistory(info, request, files)
         storage.cleanup(taskId)
         setState(taskId, DownloadState.Completed(files))
+    }
+
+    /**
+     * [plan] changed to fetch large YouTube streams over several connections, or null when that does not apply.
+     * The formats are named explicitly, because the split streams would sort differently.
+     */
+    private fun parallelPlan(
+        taskId: String,
+        plan: DownloadPlan,
+        info: VideoInfo,
+        request: DownloadRequest,
+        env: DownloadEnvironment,
+    ): DownloadPlan? {
+        val settings = request.settings
+        val jsonPath = plan.infoJsonPath ?: return null
+        if (plan.isAudio || settings.concurrentFragments <= 1) return null
+        // aria2c opens its own connections, yt-dlp limits the speed per connection, and clips are cut by ffmpeg.
+        if (settings.useAria2c || settings.rateLimit || request.options.videoClips.isNotEmpty()) return null
+        val formatId = request.options.formatId.ifEmpty { FormatSelection.suggested(info, audioOnly = false).formatIdString }
+        if (formatId.isEmpty()) return null
+        return runCatching {
+            val json = storage.readInfoJson(jsonPath)?.let { RangeFragments.rewrite(it, formatId.split('+').toSet()) } ?: return null
+            val parallel = YtDlpCommandBuilder
+                .downloadPlan(info, settings, request.options.copy(formatId = formatId), env, null, storage.saveInfoJson("$taskId#ranges", json))
+                .getOrThrow()
+            // A skipped piece would leave a hole in the file.
+            parallel.copy(args = parallel.args + "--abort-on-unavailable-fragments")
+        }.getOrNull()
     }
 
     /** Runs a user-supplied command template and exports its staging folder. No history row is added. */
@@ -281,8 +321,10 @@ class DownloadManager @Inject constructor(
     /** yt-dlp prints many lines per second; the UI only needs a few updates per second. */
     private fun progressReporter(taskId: String): (Float, String) -> Unit {
         var lastEmit = 0L
-        return { percent, line ->
+        val smoother = ProgressSmoother()
+        return { percent, rawLine ->
             val now = PerfLog.now()
+            val line = smoother.smooth(rawLine, now)
             if (now - lastEmit >= PROGRESS_INTERVAL_MILLIS) {
                 lastEmit = now
                 setState(taskId, DownloadState.Running(percent, line))
@@ -417,7 +459,7 @@ class DownloadManager @Inject constructor(
                 author = info.author,
                 thumbnailUrl = info.thumbnail?.replace("http://", "https://"),
                 durationSeconds = info.duration?.roundToInt(),
-                sizeBytes = info.approxSizeBytes,
+                sizeBytes = FormatSelection.suggested(info, it.request.settings.extractAudio).approxSizeBytes ?: info.approxSizeBytes,
             )
         }
     }
@@ -446,6 +488,13 @@ class DownloadManager @Inject constructor(
             val text = error?.message.orEmpty().lowercase()
             return EXPIRED_LINK_MARKERS.any { it in text }
         }
+
+        /** A failed piece can end in different messages (even a Python traceback), but never a postprocessing one. */
+        private fun isTransferFailure(error: Throwable?): Boolean {
+            val text = error?.message ?: return false
+            return !text.contains("postprocessing", ignoreCase = true) && SPONSORBLOCK_UNREACHABLE !in text
+        }
+
         private const val SPONSORBLOCK_UNREACHABLE = "Unable to communicate with SponsorBlock API"
     }
 }

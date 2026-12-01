@@ -105,12 +105,12 @@ class FormatSelectionTest {
     @Test
     fun `suggested uses requested formats, then the single requested download`() {
         val merged = VideoInfo(requestedFormats = listOf(videoOnly, audio1))
-        assertEquals("137+140", FormatSelection.suggested(merged).formatIdString)
+        assertEquals("137+140", FormatSelection.suggested(merged, audioOnly = false).formatIdString)
 
         val single = VideoInfo(requestedDownloads = listOf(RequestedDownload(formatId = "22", vcodec = "avc1", acodec = "mp4a")))
-        assertEquals("22", FormatSelection.suggested(single).formatIdString)
+        assertEquals("22", FormatSelection.suggested(single, audioOnly = false).formatIdString)
 
-        assertTrue(FormatSelection.suggested(VideoInfo()).isEmpty)
+        assertTrue(FormatSelection.suggested(VideoInfo(), audioOnly = false).isEmpty)
     }
 
     @Test
@@ -145,5 +145,14 @@ class FormatSelectionTest {
         assertFalse(Format(formatId = "sb1", audioExt = "none", videoExt = "none").isDownloadable)
         assertTrue(Format(formatId = "ok").isDownloadable)
     }
-}
 
+    @Test
+    fun `the suggestion follows the chosen type, whatever the lookup picked`() {
+        val info = VideoInfo(formats = listOf(audio1, audio2, combined, videoOnly), requestedFormats = listOf(videoOnly, audio2))
+
+        assertEquals("137+251", FormatSelection.suggested(info, audioOnly = false).formatIdString)
+        assertEquals("251", FormatSelection.suggested(info, audioOnly = true).formatIdString)
+        // A site without separate audio: yt-dlp extracts it from the combined stream.
+        assertEquals("22", FormatSelection.suggested(VideoInfo(formats = listOf(combined)), audioOnly = true).formatIdString)
+    }
+}
