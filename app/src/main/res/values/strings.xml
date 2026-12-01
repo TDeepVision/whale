@@ -378,17 +378,16 @@
     <string name="pref_release_desc">Look for changelogs and new versions</string>
     <string name="pref_github_issue">GitHub issue</string>
     <string name="pref_github_issue_desc">Submit an issue for bug report or feature request</string>
-    <string name="pref_sponsor">Sponsor</string>
-    <string name="pref_sponsor_desc">Support this app by sponsoring on GitHub</string>
-    <string name="pref_telegram_channel">Telegram channel</string>
-    <string name="pref_matrix_space">Matrix space</string>
+    <string name="pref_sponsor">Support</string>
+    <string name="pref_sponsor_desc">Support app development on Ko-fi</string>
+    <string name="pref_x">X</string>
     <string name="pref_credits">Credits</string>
     <string name="pref_credits_desc">Credits and libre software</string>
     <string name="pref_auto_update">Auto update</string>
     <string name="pref_check_for_updates_desc">Automatically check for the latest version on GitHub</string>
     <string name="pref_version">Version</string>
     <string name="pref_info_copied">Info copied to clipboard</string>
-    <string name="pref_package_name">Package name</string>
+    <string name="about_footer" translatable="false">Whale by TDeepVision</string>
     <string name="pref_download_notification_desc">"Notify of downloaded files and progress"</string>
     <string name="pref_download_subtitles">Download subtitles</string>
     <string name="pref_subtitle_language">Subtitle languages</string>
