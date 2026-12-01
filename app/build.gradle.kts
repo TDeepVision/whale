@@ -21,12 +21,6 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // About page links; an empty value hides its row.
-        buildConfigField("String", "REPO_URL", "\"\"")
-        buildConfigField("String", "RELEASE_URL", "\"\"")
-        buildConfigField("String", "SPONSOR_URL", "\"\"")
-        buildConfigField("String", "TELEGRAM_URL", "\"\"")
-        buildConfigField("String", "MATRIX_URL", "\"\"")
     }
 
     androidResources {
