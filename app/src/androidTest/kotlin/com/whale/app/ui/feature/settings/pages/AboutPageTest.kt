@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.whale.app.R
+import com.whale.app.ui.feature.update.UpdateStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -166,6 +167,18 @@ class AboutPageTest {
     }
 
     @Test
+    fun versionRowChecksForUpdatesAndShowsTheStatus() {
+        var checks = 0
+        setContent(updateStatus = UpdateStatus.UpToDate, onCheckForUpdate = { checks++ })
+
+        val title = context.getString(R.string.pref_version)
+        assertVisible("9.9.9-test\n" + context.getString(R.string.update_up_to_date))
+        composeRule.onNodeWithText(title).performClick()
+
+        assertEquals(1, checks)
+    }
+
+    @Test
     fun linkRowsOpenTheirUrls() {
         val opened = mutableListOf<String>()
         setContent(onOpenUrl = { opened += it })
@@ -195,6 +208,8 @@ class AboutPageTest {
     }
 
     private fun setContent(
+        updateStatus: UpdateStatus = UpdateStatus.Idle,
+        onCheckForUpdate: () -> Unit = {},
         autoUpdate: () -> Boolean = { false },
         onAutoUpdateChange: (Boolean) -> Unit = {},
         onOpenUrl: (String) -> Unit = {},
@@ -205,10 +220,12 @@ class AboutPageTest {
                 MaterialTheme {
                     AboutPageContent(
                         versionName = "9.9.9-test",
+                        updateStatus = updateStatus,
                         autoUpdate = autoUpdate(),
                         onAutoUpdateChange = onAutoUpdateChange,
                         onOpenUrl = onOpenUrl,
                         onOpenCredits = onOpenCredits,
+                        onCheckForUpdate = onCheckForUpdate,
                         onCopyVersion = {},
                         onNavigateBack = {},
                     )

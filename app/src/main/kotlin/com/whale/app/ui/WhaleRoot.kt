@@ -5,12 +5,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
@@ -35,6 +37,9 @@ import com.whale.app.ui.feature.settings.pages.LanguagesPage
 import com.whale.app.ui.feature.settings.pages.NetworkPage
 import com.whale.app.ui.feature.settings.pages.SubtitlePage
 import com.whale.app.ui.feature.settings.pages.TemplateEditPage
+import com.whale.app.ui.feature.settings.pages.rememberUrlOpener
+import com.whale.app.ui.feature.update.UpdateDialog
+import com.whale.app.ui.feature.update.UpdateViewModel
 import com.whale.app.ui.navigation.CookieWebViewRoute
 import com.whale.app.ui.navigation.CookiesRoute
 import com.whale.app.ui.navigation.CreditsRoute
@@ -53,7 +58,7 @@ import com.whale.app.ui.theme.motion.pagePopEnter
 import com.whale.app.ui.theme.motion.pagePopExit
 
 @Composable
-fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
+fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}, updates: UpdateViewModel = hiltViewModel()) {
     val navController = rememberNavController()
     // Pages enter from the reading end: from the right in LTR, from the left in RTL.
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
@@ -61,6 +66,9 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
         // A shared link always lands on Home, without stacking a second Home.
         if (sharedUrl != null) navController.popBackStack<DownloadRoute>(inclusive = false)
     }
+    val update by updates.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { updates.onAppStart() }
+    update.offer?.let { UpdateDialog(it, onOpenUrl = rememberUrlOpener(), onDismiss = updates::closeOffer) }
     // Only the settled page may go back, so a double tap mid-transition cannot pop Home and leave a blank screen.
     val back: () -> Unit = {
         if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) navController.popBackStack()

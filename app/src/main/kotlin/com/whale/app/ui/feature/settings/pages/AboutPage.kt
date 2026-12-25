@@ -3,6 +3,7 @@ package com.whale.app.ui.feature.settings.pages
 
 import android.os.Build
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -32,24 +33,37 @@ import com.whale.app.BuildConfig
 import com.whale.app.R
 import com.whale.app.ui.components.copy
 import com.whale.app.ui.feature.settings.SettingsViewModel
+import com.whale.app.ui.feature.settings.components.PreferenceItem
 import com.whale.app.ui.feature.settings.components.SettingsPage
 import com.whale.app.ui.feature.settings.components.preference
 import com.whale.app.ui.feature.settings.components.switch
+import com.whale.app.ui.feature.update.UpdateDialog
+import com.whale.app.ui.feature.update.UpdateStatus
+import com.whale.app.ui.feature.update.UpdateViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-fun AboutPage(onNavigateBack: () -> Unit, onOpenCredits: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun AboutPage(
+    onNavigateBack: () -> Unit,
+    onOpenCredits: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+    updates: UpdateViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val update by updates.uiState.collectAsStateWithLifecycle()
+    val openUrl = rememberUrlOpener()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val versionName = AboutConfig.versionName(BuildConfig.VERSION_NAME)
     AboutPageContent(
         versionName = versionName,
+        updateStatus = update.status,
         autoUpdate = state.app.appAutoUpdate,
         onAutoUpdateChange = { value -> viewModel.updateApp { it.copy(appAutoUpdate = value) } },
-        onOpenUrl = rememberUrlOpener(),
+        onOpenUrl = openUrl,
         onOpenCredits = onOpenCredits,
+        onCheckForUpdate = updates::checkNow,
         onCopyVersion = {
             scope.launch {
                 clipboard.copy(versionReport(versionName, state.ytDlpVersion))
@@ -58,15 +72,18 @@ fun AboutPage(onNavigateBack: () -> Unit, onOpenCredits: () -> Unit, viewModel: 
         },
         onNavigateBack = onNavigateBack,
     )
+    update.offer?.let { UpdateDialog(it, openUrl, onDismiss = updates::closeOffer) }
 }
 
 @Composable
 internal fun AboutPageContent(
     versionName: String,
+    updateStatus: UpdateStatus,
     autoUpdate: Boolean,
     onAutoUpdateChange: (Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenCredits: () -> Unit,
+    onCheckForUpdate: () -> Unit,
     onCopyVersion: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
@@ -78,7 +95,17 @@ internal fun AboutPageContent(
         preference(R.string.pref_x, AboutConfig.X_URL, Icons.Outlined.AlternateEmail) { onOpenUrl(AboutConfig.X_URL) }
         preference(R.string.pref_credits, R.string.pref_credits_desc, Icons.Outlined.AutoAwesome, onClick = onOpenCredits)
         switch(R.string.pref_auto_update, R.string.pref_check_for_updates_desc, Icons.Outlined.Update, autoUpdate) { onAutoUpdateChange(!autoUpdate) }
-        preference(R.string.pref_version, versionName, Icons.Outlined.Info, onClick = onCopyVersion)
+        item(R.string.pref_version, "item") {
+            PreferenceItem(
+                title = stringResource(R.string.pref_version),
+                description = listOfNotNull(versionName, updateStatus.message()?.let { stringResource(it) }).joinToString("\n"),
+                icon = Icons.Outlined.Info,
+                onClickLabel = stringResource(R.string.update_check),
+                onLongClickLabel = stringResource(android.R.string.copy),
+                onLongClick = onCopyVersion,
+                onClick = onCheckForUpdate,
+            )
+        }
         item {
             Text(
                 text = stringResource(R.string.about_footer),
@@ -89,6 +116,15 @@ internal fun AboutPageContent(
             )
         }
     }
+}
+
+@StringRes
+private fun UpdateStatus.message(): Int? = when (this) {
+    UpdateStatus.Idle -> null
+    UpdateStatus.Checking -> R.string.update_checking
+    UpdateStatus.UpToDate -> R.string.update_up_to_date
+    UpdateStatus.Available -> R.string.update_available
+    UpdateStatus.Failed -> R.string.update_check_failed
 }
 
 private fun versionReport(versionName: String, ytDlpVersion: String?): String = listOfNotNull(

@@ -20,8 +20,9 @@ data class AppSettings(
     /** Show the "configure before downloading" sheet. */
     val configureBeforeDownload: Boolean = true,
     val ytDlpAutoUpdate: Boolean = true,
-    /** Check GitHub for new app releases. Stored only; no checking is implemented yet. */
+    /** Check GitHub for new app releases when the app starts, at most once a day. */
     val appAutoUpdate: Boolean = false,
+    val appLastUpdateCheckMillis: Long = 0L,
     val ytDlpChannel: YtDlpChannel = YtDlpChannel.Nightly,
     val ytDlpUpdateIntervalMillis: Long = WEEK_MILLIS,
     val ytDlpLastUpdateMillis: Long = 0L,

@@ -331,6 +331,14 @@
     <string name="pref_check_for_updates_desc">Automatically check for the latest version on GitHub</string>
     <string name="pref_version">Version</string>
     <string name="pref_info_copied">Info copied to clipboard</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You have the latest version</string>
+    <string name="update_available">A new update is available</string>
+    <string name="update_check_failed">Could not check for updates</string>
+    <string name="update_version">Version %1$s</string>
+    <string name="update_download">Download update</string>
+    <string name="update_later">Later</string>
     <string name="about_footer" translatable="false">Whale by TDeepVision</string>
     <string name="pref_download_notification_desc">"Notify of downloaded files and progress"</string>
     <string name="pref_download_subtitles">Download subtitles</string>

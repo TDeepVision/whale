@@ -43,6 +43,7 @@ fun ActionDialog(
     onDismiss: () -> Unit,
     icon: ImageVector? = null,
     @StringRes confirm: Int = R.string.pref_confirm,
+    @StringRes dismiss: Int = R.string.action_cancel,
     canConfirm: Boolean = true,
     cancellable: Boolean = true,
     onConfirm: () -> Unit = {},
@@ -63,7 +64,7 @@ fun ActionDialog(
             ) { Text(stringResource(confirm)) }
         },
         dismissButton = if (cancellable) {
-            { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+            { TextButton(onClick = onDismiss) { Text(stringResource(dismiss)) } }
         } else {
             null
         },

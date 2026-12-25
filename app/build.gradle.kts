@@ -19,6 +19,9 @@ val keystoreProperties = Properties().apply {
 fun signingValue(property: String, environment: String): String? =
     (keystoreProperties.getProperty(property) ?: System.getenv(environment))?.takeIf { it.isNotBlank() }
 
+// APKs are named Whale-<abi>-<build type>.apk; the update check looks for these names.
+base.archivesName = "Whale"
+
 android {
     // The Kotlin package stays com.whale.app; only the installed application id changed.
     namespace = "com.whale.app"

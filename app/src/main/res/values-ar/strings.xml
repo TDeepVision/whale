@@ -339,6 +339,14 @@
     <string name="pref_check_for_updates_desc">تحقق تلقائياً من احدث اصدار متوفر على Github</string>
     <string name="pref_version">الإصدار</string>
     <string name="pref_info_copied">نُسِخَتِ المعلومات إلى الحافظة</string>
+    <string name="update_check">التحقق من التحديثات</string>
+    <string name="update_checking">جارٍ الفحص…</string>
+    <string name="update_up_to_date">لديك أحدث إصدار</string>
+    <string name="update_available">يتوفر تحديث جديد</string>
+    <string name="update_check_failed">فشل الفحص</string>
+    <string name="update_version">الإصدار %1$s</string>
+    <string name="update_download">تحميل التحديث</string>
+    <string name="update_later">لاحقاً</string>
     <string name="pref_download_notification_desc">إشعار بالملفات التي تم تنزيلها ومستوى التقدم</string>
     <string name="pref_download_subtitles">تنزيل الترجمات</string>
     <string name="pref_subtitle_language">لغات الترجمة</string>

@@ -93,10 +93,10 @@ Whale needs **Android 10 (API 29)** or newer. Get the APK from the [latest relea
 
 | APK | For |
 | --- | --- |
-| `app-arm64-v8a-release.apk` | Most phones from recent years |
-| `app-armeabi-v7a-release.apk` | Older 32-bit phones |
-| `app-x86_64-release.apk`, `app-x86-release.apk` | Emulators and x86 devices |
-| `app-universal-release.apk` | Any device, if you are not sure (larger download) |
+| `Whale-arm64-v8a-release.apk` | Most phones from recent years |
+| `Whale-armeabi-v7a-release.apk` | Older 32-bit phones |
+| `Whale-x86_64-release.apk`, `Whale-x86-release.apk` | Emulators and x86 devices |
+| `Whale-universal-release.apk` | Any device, if you are not sure (larger download) |
 
 - The application ID is `com.tdeepvision.whale`.
 - Official APKs are published only on GitHub Releases, and all are signed with the same Whale release key. New versions install over old ones and keep your data.

@@ -30,7 +30,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -85,6 +87,10 @@ object AppModule {
         Room.databaseBuilder(context, WhaleDatabase::class.java, "whale.db").build()
 
     @Provides
+    @Singleton
+    fun httpClient(): OkHttpClient = OkHttpClient.Builder().callTimeout(HTTP_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+
+    @Provides
     fun historyDao(db: WhaleDatabase) = db.downloadHistoryDao()
 
     @Provides
@@ -101,4 +107,7 @@ object AppModule {
     @Singleton
     fun downloadEngine(@ApplicationContext context: Context): DownloadEngineInterface =
         DownloadEngine(File(context.filesDir, "rust_core").path, "whale/${BuildConfig.VERSION_NAME}")
+
+    /** For a whole request, from connecting to the last byte. */
+    private const val HTTP_TIMEOUT_SECONDS = 15L
 }
