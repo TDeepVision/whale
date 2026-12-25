@@ -2,6 +2,7 @@ package com.whale.app.core.notification
 
 import android.os.SystemClock
 import com.whale.app.core.download.DownloadManager
+import com.whale.app.core.download.DownloadPhase
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
 import com.whale.app.data.settings.SettingsRepository
@@ -51,7 +52,7 @@ class NotificationObserver @Inject constructor(
     private fun changed(task: DownloadTask): Boolean {
         val state = task.state
         // One update per percent, at most once a second: the text line (speed, ETA) changes constantly and would flood the shade.
-        val key: Any = if (state is DownloadState.Running) state.percent.roundToInt() else state
+        val key: Any = if (state is DownloadState.Running && state.phase != DownloadPhase.Processing) state.percent.roundToInt() else state
         val previous = shown[task.id]
         val now = SystemClock.elapsedRealtime()
         if (previous?.key == key) return false

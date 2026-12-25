@@ -40,7 +40,7 @@ data class FormatSelection(val selected: List<Format> = emptyList()) {
     companion object {
         /**
          * The formats yt-dlp would pick by default for [info]: for [audioOnly] the best audio stream (`-x` means
-         * `bestaudio/best`), otherwise the ones the lookup picked.
+         * `bestaudio/best`), otherwise the ones the lookup picked, or the [directFile] with the same picture.
          */
         fun suggested(info: VideoInfo, audioOnly: Boolean): FormatSelection {
             if (audioOnly) {
@@ -49,13 +49,30 @@ data class FormatSelection(val selected: List<Format> = emptyList()) {
                 (usable.lastOrNull { it.isAudioOnly } ?: usable.lastOrNull { it.isCombined })
                     ?.let { return FormatSelection(listOf(it)) }
             }
-            val formats = info.requestedFormats?.takeIf { it.isNotEmpty() }
-                ?: info.requestedDownloads?.firstOrNull()?.let { download ->
-                    download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download)
-                }
-                ?: emptyList()
-            return FormatSelection(formats)
+            return FormatSelection(directFile(info)?.let(::listOf) ?: picked(info))
         }
+
+        /**
+         * X offers the same H.264 video as HLS and as one file, and yt-dlp picks HLS. The file needs no merging and can be
+         * paused, so it is the better choice when it has the same height. Null when yt-dlp's pick should stay.
+         */
+        fun directFile(info: VideoInfo): Format? {
+            if (info.extractorKey != "Twitter") return null
+            val video = picked(info).takeIf { formats -> formats.all { it.isHls } }?.firstOrNull { !it.isAudioOnly && it.vcodec.orEmpty().startsWith("avc") }
+            val height = video?.height ?: return null
+            return info.formats.orEmpty()
+                .filter { it.isDownloadable && it.isCombined && it.isDirectFile && it.height == height }
+                .maxByOrNull { it.tbr ?: 0.0 }
+                // The estimate comes from the highest bit rate X allows, which can be several times too much.
+                ?.copy(fileSizeApprox = null)
+        }
+
+        /** The formats the lookup picked. */
+        private fun picked(info: VideoInfo): List<Format> = info.requestedFormats?.takeIf { it.isNotEmpty() }
+            ?: info.requestedDownloads?.firstOrNull()?.let { download ->
+                download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download)
+            }
+            ?: emptyList()
     }
 }
 

@@ -29,6 +29,12 @@
     <string name="error_download">فشل التنزيل</string>
     <string name="error_already_downloaded">تم تنزيله مسبقاً</string>
     <string name="error_storage">تعذر حفظ الملف</string>
+    <string name="error_network">لا يوجد اتصال بالموقع. تحقق من الشبكة ثم أعد المحاولة</string>
+    <string name="error_bot_check">يطلب الموقع التأكد من أنك لست روبوتاً. سجّل الدخول من الإعدادات &gt; شبكة &gt; كوكيز ثم أعد المحاولة</string>
+    <string name="error_login_required">يحتاج هذا الفيديو إلى حساب. سجّل الدخول من الإعدادات &gt; شبكة &gt; كوكيز ثم أعد المحاولة</string>
+    <string name="error_rate_limited">طلبات كثيرة على هذا الموقع. انتظر بضع دقائق ثم أعد المحاولة</string>
+    <string name="error_unavailable">هذا الفيديو محذوف أو غير متاح في بلدك</string>
+    <string name="error_unsupported">هذا الموقع أو الرابط غير مدعوم</string>
     <string name="url_label">رابط الفيديو</string>
     <string name="action_paste">لصق</string>
     <string name="action_clear">مسح</string>
@@ -42,6 +48,10 @@
     <string name="state_completed">اكتمل</string>
     <string name="state_canceled">أُلغي</string>
     <string name="state_paused">متوقف مؤقتًا</string>
+    <string name="state_connecting">جارٍ الاتصال…</string>
+    <string name="state_resuming">جارٍ الاستئناف…</string>
+    <string name="state_reconnecting">انقطع الاتصال، تجري إعادة المحاولة…</string>
+    <string name="state_processing">جارٍ الدمج والحفظ…</string>
     <string name="task_cancel">إلغاء التنزيل</string>
     <string name="task_retry">إعادة المحاولة</string>
     <string name="task_pause">إيقاف التنزيل مؤقتًا</string>

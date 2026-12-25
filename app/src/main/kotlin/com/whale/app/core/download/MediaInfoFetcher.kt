@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -92,7 +93,7 @@ class MediaInfoFetcher @Inject constructor(
      * entry, or a link that is a playlist) runs a video-specific lookup, which is kept too so a retry can reuse it.
      */
     suspend fun fetchVideo(url: String, settings: DownloadSettings, playlistItem: Int): Result<FetchedInfo> {
-        val videoKey = keyOf(url, settings) + "\u0000video" + playlistItem
+        val videoKey = videoKeyOf(url, settings, playlistItem)
         for (key in listOfNotNull(keyOf(url, settings).takeIf { playlistItem == 0 }, videoKey)) {
             val shared = synchronized(entries) { entries[key]?.takeIf(::isUsable)?.also { it.claimed = true } } ?: continue
             val fetched = shared.deferred.await().getOrNull()
@@ -102,6 +103,14 @@ class MediaInfoFetcher @Inject constructor(
         return lookup(url, settings, playlistItem, flat = false).onSuccess {
             synchronized(entries) { entries[videoKey] = Entry(CompletableDeferred(Result.success(it)), PerfLog.now(), selectionOf(settings)) }
         }
+    }
+
+    /** A new lookup for a download whose links stopped working. Later downloads of the link share it. */
+    suspend fun refresh(url: String, settings: DownloadSettings, playlistItem: Int): Result<FetchedInfo> {
+        synchronized(entries) {
+            for (key in listOf(keyOf(url, settings), videoKeyOf(url, settings, playlistItem))) entries[key]?.takeIf { !it.deferred.isActive }?.let { entries.remove(key) }
+        }
+        return fetchVideo(url, settings, playlistItem)
     }
 
     /**
@@ -161,11 +170,11 @@ class MediaInfoFetcher @Inject constructor(
         val scratch = "info-${UUID.randomUUID()}"
         return try {
             val env = storage.environment(scratch, device.av1HardwareDecoding)
-            val json = if (flat) {
-                client.fetchMediaJson(url, settings, env)
-            } else {
-                client.fetchVideoJson(url, settings, env, playlistItem)
-            }.getOrElse { return Result.failure(it) }
+            suspend fun ask() = if (flat) client.fetchMediaJson(url, settings, env) else client.fetchVideoJson(url, settings, env, playlistItem)
+            val first = ask()
+            // A short network failure (Wi-Fi waking up, a change of network) is worth one more try without asking the user.
+            val isNetwork = failureKindOf(first.exceptionOrNull()?.message.orEmpty(), FailureKind.FetchInfo) == FailureKind.Network
+            val json = (if (isNetwork) { delay(RETRY_DELAY_MILLIS); ask() } else first).getOrElse { return Result.failure(it) }
             runCatching {
                 val info = if (flat) decodeMediaInfo(json) else YtDlpJson.decodeFromString<VideoInfo>(json)
                 FetchedInfo(info, storage.saveInfoJson("$url#$playlistItem#${UUID.randomUUID()}", json))
@@ -176,6 +185,8 @@ class MediaInfoFetcher @Inject constructor(
         }
     }
 
+    private fun videoKeyOf(url: String, settings: DownloadSettings, playlistItem: Int) = keyOf(url, settings) + "\u0000video" + playlistItem
+
     /** Only settings that change what the site returns belong in the key; others only change the default pick. */
     private fun keyOf(url: String, settings: DownloadSettings): String = listOf(
         url.trim(), settings.useCookies, settings.useProxy, settings.proxyUrl, settings.forceIpv4, settings.userAgent,
@@ -183,6 +194,7 @@ class MediaInfoFetcher @Inject constructor(
 
     private companion object {
         const val MAX_ENTRIES = 8
+        const val RETRY_DELAY_MILLIS = 2_000L
         const val TTL_MILLIS = 20 * 60 * 1000L
     }
 }

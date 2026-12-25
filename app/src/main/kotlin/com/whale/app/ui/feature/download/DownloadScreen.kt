@@ -83,6 +83,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.core.download.DownloadState
+import com.whale.app.core.download.FailureKind
+import com.whale.app.core.download.failureKindOf
 import com.whale.app.core.download.summarizeError
 import com.whale.app.ui.components.ActionDialog
 import com.whale.app.ui.components.ButtonLabel
@@ -277,6 +279,7 @@ private fun DownloadContent(
                     }
                 }
 
+                (current?.state as? DownloadState.Running)?.phase?.labelRes?.let { StateText(it) }
                 when (current?.state) {
                     DownloadState.Queued, DownloadState.FetchingInfo, is DownloadState.Running -> OutlinedButton(
                         onClick = { onCancel(current.id) },
@@ -286,7 +289,7 @@ private fun DownloadContent(
                     DownloadState.Canceled -> StateText(R.string.state_canceled)
                     else -> Unit
                 }
-                val error: Pair<Int, String>? = state.fetchError?.let { R.string.error_fetch_info to it }
+                val error: Pair<Int, String>? = state.fetchError?.let { failureKindOf(it, FailureKind.FetchInfo).titleRes to it }
                     ?: (current?.state as? DownloadState.Failed)?.let { it.kind.titleRes to it.report }
                 // Keep the last shown error so the exit animation still has content to draw.
                 var lastError by remember { mutableStateOf<Pair<Int, String>?>(null) }
@@ -351,8 +354,6 @@ private fun ErrorCard(titleRes: Int, report: String, onCopy: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = stringResource(titleRes),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.titleMedium,
                 )

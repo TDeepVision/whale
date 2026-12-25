@@ -85,6 +85,13 @@ class YoutubeDlAndroidClient @Inject constructor(
         execute(listOf(plan.url), plan.args, processId, onProgress)
     }
 
+    override suspend fun outputPath(plan: DownloadPlan): Result<String> {
+        val infoJsonPath = plan.infoJsonPath ?: return Result.failure(IllegalArgumentException("Needs a saved lookup"))
+        return execute(
+            emptyList(), plan.args + listOf("--no-sponsorblock", "--simulate", "--print", "filename", "--load-info-json", infoJsonPath), "info-${UUID.randomUUID()}", null,
+        ).mapCatching { out -> out.lines().last { it.isNotBlank() }.trim() }
+    }
+
     override suspend fun runCommand(
         urls: List<String>,
         args: List<String>,

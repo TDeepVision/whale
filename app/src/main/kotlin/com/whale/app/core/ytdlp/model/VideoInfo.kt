@@ -64,6 +64,7 @@ data class Format(
     val acodec: String? = null,
     val vcodec: String? = null,
     val height: Double? = null,
+    val protocol: String? = null,
     @SerialName("audio_ext") val audioExt: String? = null,
     @SerialName("video_ext") val videoExt: String? = null,
     val format: String? = null,
@@ -91,6 +92,11 @@ data class Format(
 
     /** False for storyboards and other non-media entries that cannot be downloaded as a video. */
     val isDownloadable: Boolean get() = !formatId.isNullOrEmpty() && ext != "mhtml" && (hasVideo || hasAudio)
+
+    /** A plain file on the server, not a list of pieces. */
+    val isDirectFile: Boolean get() = protocol == "https" || protocol == "http"
+
+    val isHls: Boolean get() = protocol.orEmpty().startsWith("m3u8")
 
     val sizeBytes: Double? get() = fileSize ?: fileSizeApprox
 }

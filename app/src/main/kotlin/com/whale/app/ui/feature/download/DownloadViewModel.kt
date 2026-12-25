@@ -115,6 +115,8 @@ class DownloadViewModel @Inject constructor(
     /** A new link replaces everything that belonged to the old one, including an open sheet. */
     fun onUrlChange(url: String) {
         startJob?.cancel()
+        // More than one new character at once is a paste or a shared link: it is complete, so there is nothing to wait for.
+        val isPasted = url.length - local.value.url.length > 1
         local.update { state ->
             LocalState(
                 url = url,
@@ -122,16 +124,16 @@ class DownloadViewModel @Inject constructor(
                 dismissedAtMillis = if (state.url != url) System.currentTimeMillis() else state.dismissedAtMillis,
             )
         }
-        schedulePrefetch(UrlInput.normalize(url))
+        schedulePrefetch(UrlInput.normalize(url), if (isPasted) 0 else TYPING_PAUSE_MILLIS)
     }
 
-    /** Starts the lookup shortly after the link stops changing, hiding most of its waiting time. */
-    private fun schedulePrefetch(url: String) {
+    /** Starts the lookup once the link stops changing, hiding most of its waiting time. */
+    private fun schedulePrefetch(url: String, delayMillis: Long) {
         prefetchJob?.cancel()
         lookup?.let { (previousUrl, settings) -> if (previousUrl != url) fetcher.cancel(previousUrl, settings) }
         if (validate(url) != null) return
         prefetchJob = viewModelScope.launch {
-            delay(PREFETCH_DELAY_MILLIS)
+            delay(delayMillis)
             val app = repository.currentAppSettings()
             if (app.customCommandEnabled || !app.prepareAutomatically) return@launch
             val settings = repository.currentDownloadSettings()
@@ -311,6 +313,6 @@ class DownloadViewModel @Inject constructor(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
-        const val PREFETCH_DELAY_MILLIS = 700L
+        const val TYPING_PAUSE_MILLIS = 700L
     }
 }

@@ -42,6 +42,21 @@ struct Conf {
     retry_after: u64,
     /// How many requests got a 429.
     refused: AtomicU64,
+    /// Serves many requests over one connection, like a real server.
+    keep_alive: bool,
+    connections: AtomicU64,
+    /// The first ranged request sends one piece and then stays silent.
+    hang_first: AtomicBool,
+    /// Every connection is closed, and new ones get no answer, until then.
+    offline_until: Mutex<Option<Instant>>,
+    /// Links that contain this answer 403, like an expired link of a media site.
+    expired: Mutex<Option<&'static str>>,
+    /// Requests without this `cookie` header answer 403.
+    cookie: Option<&'static str>,
+    /// The longest range asked for.
+    longest: AtomicU64,
+    /// Waits this long before it answers a ranged request.
+    think_ms: u64,
 }
 
 impl Default for Conf {
@@ -61,6 +76,14 @@ impl Default for Conf {
             refuse_until: None,
             retry_after: 0,
             refused: AtomicU64::new(0),
+            keep_alive: false,
+            connections: AtomicU64::new(0),
+            hang_first: AtomicBool::new(false),
+            offline_until: Mutex::new(None),
+            expired: Mutex::new(None),
+            cookie: None,
+            longest: AtomicU64::new(0),
+            think_ms: 0,
         }
     }
 }
@@ -93,19 +116,34 @@ impl Server {
 }
 
 async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served: Arc<AtomicU64>) {
+    conf.connections.fetch_add(1, Ordering::SeqCst);
+    while answer(&mut sock, &body, &conf, &served).await && conf.keep_alive {}
+}
+
+/// Answers one request; false when the connection has to be closed.
+async fn answer(sock: &mut TcpStream, body: &[u8], conf: &Arc<Conf>, served: &AtomicU64) -> bool {
     let mut head = Vec::new();
     let mut buf = [0u8; 1024];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         match sock.read(&mut buf).await {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => return false,
             Ok(n) => head.extend_from_slice(&buf[..n]),
         }
+    }
+    let offline = || conf.offline_until.lock().unwrap().is_some_and(|until| Instant::now() < until);
+    if offline() {
+        return false;
     }
     let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
     let get = |name: &str| {
         head.lines()
             .find_map(|l| l.strip_prefix(name).and_then(|v| v.strip_prefix(':')).map(|v| v.trim().to_string()))
     };
+    let expired = conf.expired.lock().unwrap().is_some_and(|part| head.lines().next().unwrap_or("").contains(part));
+    if expired || conf.cookie.is_some_and(|cookie| get("cookie").as_deref() != Some(cookie)) {
+        let _ = sock.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        return false;
+    }
     let len = body.len() as u64;
     let etag = conf.etag.lock().unwrap().clone();
     let range = get("range").and_then(|r| {
@@ -123,6 +161,9 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         _ => ("200 OK", 0, len - 1),
     };
     let is_probe = start == 0 && end == 0;
+    if use_range {
+        conf.longest.fetch_max(end - start + 1, Ordering::SeqCst);
+    }
     let _active = std::mem::DropGuard::new(conf.clone(), |c| {
         c.active.fetch_sub(1, Ordering::SeqCst);
     });
@@ -133,11 +174,15 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         let after = conf.retry_after;
         let resp = format!("HTTP/1.1 429 Too Many Requests\r\nRetry-After: {after}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let _ = sock.write_all(resp.as_bytes()).await;
-        return;
+        return false;
+    }
+    if !is_probe {
+        tokio::time::sleep(Duration::from_millis(conf.think_ms)).await;
     }
     let mut resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nETag: {etag}\r\nConnection: close\r\n",
-        conf.content_type
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nETag: {etag}\r\nConnection: {}\r\n",
+        conf.content_type,
+        if conf.keep_alive { "keep-alive" } else { "close" }
     );
     if conf.send_length {
         resp += &format!("Content-Length: {}\r\n", end - start + 1);
@@ -147,11 +192,11 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
     }
     resp += "\r\n";
     if sock.write_all(resp.as_bytes()).await.is_err() {
-        return;
+        return false;
     }
     if conf.stall.load(Ordering::SeqCst) {
         tokio::time::sleep(Duration::from_secs(3600)).await;
-        return;
+        return false;
     }
     let delay = if is_probe { 0 } else { conf.piece_delay_ms + conf.slow_first_ms.swap(0, Ordering::SeqCst) };
     let (mut pos, end) = (start as usize, end as usize + 1);
@@ -162,17 +207,21 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
             && served.load(Ordering::SeqCst) + n as u64 >= limit
             && conf.drop_once_after.compare_exchange(limit, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
         {
-            return; // drops the socket mid-body
+            return false; // drops the socket mid-body
         }
-        if sock.write_all(&body[pos..pos + n]).await.is_err() {
-            return;
+        if offline() || sock.write_all(&body[pos..pos + n]).await.is_err() {
+            return false;
         }
         served.fetch_add(n as u64, Ordering::SeqCst);
         pos += n;
+        if !is_probe && conf.hang_first.swap(false, Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
         if delay > 0 {
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
     }
+    true
 }
 
 #[derive(Default)]
@@ -206,14 +255,25 @@ async fn download(
     connections: u8,
     observer: Arc<Recorder>,
 ) -> Result<DownloadOutcome, EngineError> {
-    engine.download("t1".into(), server.url(), out_dir(dir), "f.bin".into(), connections, observer).await
+    engine.download("t1".into(), server.url(), RequestSpec::default(), out_dir(dir), "f.bin".into(), connections, observer).await
+}
+
+/// Like [`download`], with another link or other request options for the same task.
+async fn download_from(
+    engine: &Arc<DownloadEngine>,
+    url: String,
+    request: RequestSpec,
+    dir: &Path,
+    connections: u8,
+) -> Result<DownloadOutcome, EngineError> {
+    engine.download("t1".into(), url, request, out_dir(dir), "f.bin".into(), connections, Arc::new(Recorder::default())).await
 }
 
 /// Starts a download in the background, pauses it after `after`, and returns the outcome.
 async fn download_then_pause(engine: &Arc<DownloadEngine>, server: &Server, dir: &Path, after: Duration) -> DownloadOutcome {
     let (e, url, out) = (engine.clone(), server.url(), out_dir(dir));
     let handle = tokio::spawn(async move {
-        e.download("t1".into(), url, out, "f.bin".into(), 4, Arc::new(Recorder::default())).await
+        e.download("t1".into(), url, RequestSpec::default(), out, "f.bin".into(), 4, Arc::new(Recorder::default())).await
     });
     tokio::time::sleep(after).await;
     engine.pause("t1".into());
@@ -229,7 +289,7 @@ fn assert_file(dir: &Path, expected: &[u8]) {
 #[tokio::test(flavor = "multi_thread")]
 async fn multi_chunk_download_is_byte_identical() {
     let dir = temp_dir("multi");
-    let data = body(3 * 1024 * 1024 + 123);
+    let data = body(12 * 1024 * 1024 + 123);
     let server = Server::start(data.clone(), Conf::default()).await;
     let engine = engine(&dir);
     let observer = Arc::new(Recorder::default());
@@ -245,7 +305,7 @@ async fn multi_chunk_download_is_byte_identical() {
 async fn server_ignoring_ranges_never_completes_a_corrupt_file() {
     let dir = temp_dir("lying");
     let conf = Conf { ranges_only_from_zero: true, ..Conf::default() };
-    let server = Server::start(body(2 * 1024 * 1024), conf).await;
+    let server = Server::start(body(12 * 1024 * 1024), conf).await;
     let err = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap_err();
     assert!(matches!(err, EngineError::RangeNotHonored), "{err:?}");
     assert!(!dir.join("out").join("f.bin").exists());
@@ -265,7 +325,7 @@ async fn unknown_size_uses_one_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_survives_restart_and_resumes_only_missing_bytes() {
     let dir = temp_dir("resume");
-    let data = body(4 * 1024 * 1024);
+    let data = body(12 * 1024 * 1024);
     let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
 
     let first = engine(&dir);
@@ -292,7 +352,7 @@ async fn pause_survives_restart_and_resumes_only_missing_bytes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn dropped_connection_is_retried_from_its_offset() {
     let dir = temp_dir("drop");
-    let data = body(2 * 1024 * 1024);
+    let data = body(12 * 1024 * 1024);
     let conf = Conf { drop_once_after: AtomicU64::new(1_000_000), ..Conf::default() };
     let server = Server::start(data.clone(), conf).await;
     let outcome = download(&engine(&dir), &server, &dir, 2, Arc::default()).await.unwrap();
@@ -316,7 +376,7 @@ async fn a_connection_limit_slows_the_download_but_does_not_fail_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_connection_waits_as_long_as_the_server_asks() {
     let dir = temp_dir("refused");
-    let data = body(3 * 1024 * 1024);
+    let data = body(12 * 1024 * 1024);
     let server = Server::start(data.clone(), Conf { refuse_until: Some(Instant::now() + Duration::from_millis(2500)), retry_after: 3, ..Conf::default() }).await;
     let outcome = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap();
     assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
@@ -327,7 +387,7 @@ async fn the_last_connection_waits_as_long_as_the_server_asks() {
 #[tokio::test(flavor = "multi_thread")]
 async fn changed_file_on_resume_is_detected_and_discard_forgets_it() {
     let dir = temp_dir("etag");
-    let server = Server::start(body(4 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let server = Server::start(body(12 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
     let engine = engine(&dir);
     assert_eq!(download_then_pause(&engine, &server, &dir, Duration::from_millis(200)).await, DownloadOutcome::Paused);
 
@@ -342,7 +402,7 @@ async fn changed_file_on_resume_is_detected_and_discard_forgets_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_works_on_a_stalled_connection() {
     let dir = temp_dir("stall");
-    let server = Server::start(body(2 * 1024 * 1024), Conf::default()).await;
+    let server = Server::start(body(12 * 1024 * 1024), Conf::default()).await;
     server.conf.stall.store(true, Ordering::SeqCst);
     let engine = engine(&dir);
     // download_then_pause fails the test if pausing takes longer than 2 s (read timeout is 30 s).
@@ -352,10 +412,10 @@ async fn pause_works_on_a_stalled_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn second_download_of_a_running_task_is_rejected() {
     let dir = temp_dir("twice");
-    let server = Server::start(body(4 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let server = Server::start(body(12 * 1024 * 1024), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
     let engine = engine(&dir);
     let (e, url, out) = (engine.clone(), server.url(), out_dir(&dir));
-    let first = tokio::spawn(async move { e.download("t1".into(), url, out, "f.bin".into(), 2, Arc::new(Recorder::default())).await });
+    let first = tokio::spawn(async move { e.download("t1".into(), url, RequestSpec::default(), out, "f.bin".into(), 2, Arc::new(Recorder::default())).await });
     tokio::time::sleep(Duration::from_millis(100)).await;
     let err = download(&engine, &server, &dir, 2, Arc::default()).await.unwrap_err();
     assert!(matches!(err, EngineError::AlreadyRunning), "{err:?}");
@@ -385,7 +445,7 @@ async fn probe_classifies_links() {
 #[tokio::test(flavor = "multi_thread")]
 async fn dropping_the_future_pauses_and_keeps_progress() {
     let dir = temp_dir("dropfut");
-    let data = body(4 * 1024 * 1024);
+    let data = body(12 * 1024 * 1024);
     let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
     let engine = engine(&dir);
     // What a cancelled Kotlin coroutine does: UniFFI drops the future mid-download.
@@ -430,7 +490,7 @@ async fn throughput_on_localhost() {
         let log = Arc::new(SpeedLog::default());
         let start = Instant::now();
         engine(&dir)
-            .download("t1".into(), server.url(), out_dir(&dir), "f.bin".into(), connections, log.clone())
+            .download("t1".into(), server.url(), RequestSpec::default(), out_dir(&dir), "f.bin".into(), connections, log.clone())
             .await
             .unwrap();
         let secs = start.elapsed().as_secs_f64();
@@ -463,6 +523,138 @@ async fn queued_chunks_complete_and_resume_with_fewer_connections() {
     assert_eq!(server.served.load(Ordering::SeqCst) - served_before, data.len() as u64 - done_before);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_connection_is_replaced_before_it_holds_up_the_end() {
+    let dir = temp_dir("hang");
+    let data = body(12 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { hang_first: AtomicBool::new(true), ..Conf::default() }).await;
+    let start = Instant::now();
+    let outcome = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_network_is_waited_out() {
+    let dir = temp_dir("offline");
+    let data = body(12 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let conf = server.conf.clone();
+    let start = Instant::now();
+    let cut = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Longer than the 1 + 2 + 4 s that three retries take.
+        *conf.offline_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(9));
+    });
+    let outcome = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap();
+    cut.await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    assert!(start.elapsed() > Duration::from_secs(9), "the outage must hit the download");
+}
+
+/// Idle workers take over quiet ranges; that must not cut off a server that only needs its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_slow_to_answer_is_not_interrupted_for_ever() {
+    let dir = temp_dir("think");
+    let data = body(1024 * 1024);
+    let server = Server::start(data.clone(), Conf { think_ms: 7_000, ..Conf::default() }).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(40), download(&engine(&dir), &server, &dir, 8, Arc::default())).await;
+    assert!(matches!(outcome, Ok(Ok(DownloadOutcome::Completed { .. }))), "{outcome:?}");
+    assert_file(&dir, &data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_never_answers_fails_the_download() {
+    let dir = temp_dir("mute");
+    let server = Server::start(body(1024 * 1024), Conf { think_ms: 3_600_000, ..Conf::default() }).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(40), download(&engine(&dir), &server, &dir, 8, Arc::default())).await;
+    assert!(matches!(outcome, Ok(Err(EngineError::Network { .. }))), "{outcome:?}");
+}
+
+/// Splitting a range cuts off a response whose bytes are already on their way, which costs a small file half its size again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_file_uses_one_connection_and_no_extra_data() {
+    let dir = temp_dir("small");
+    let data = body(10 * 1024 * 1024 - 1);
+    let server = Server::start(data.clone(), Conf::default()).await;
+    download(&engine(&dir), &server, &dir, 8, Arc::default()).await.unwrap();
+    assert_file(&dir, &data);
+    assert_eq!(server.conf.connections.load(Ordering::SeqCst), 2, "the probe and one download");
+    assert!(server.served.load(Ordering::SeqCst) <= data.len() as u64 + 1);
+
+    let dir = temp_dir("not_small");
+    let data = body(10 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf::default()).await;
+    download(&engine(&dir), &server, &dir, 8, Arc::default()).await.unwrap();
+    assert_file(&dir, &data);
+    assert!(server.conf.connections.load(Ordering::SeqCst) > 2);
+}
+
+/// Links of media sites expire. The next link to the same file must not start from zero.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_link_keeps_its_progress_for_the_next_link() {
+    let dir = temp_dir("expired");
+    let data = body(12 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    let link = |sig: &str| format!("{}?sig={sig}", server.url());
+    let (e, old, d) = (engine.clone(), link("old"), dir.clone());
+    let first = tokio::spawn(async move { download_from(&e, old, RequestSpec::default(), &d, 4).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    engine.pause("t1".into());
+    assert_eq!(first.await.unwrap().unwrap(), DownloadOutcome::Paused);
+    let saved = engine.list_resumable().unwrap()[0].downloaded;
+    assert!(saved > 0);
+
+    *server.conf.expired.lock().unwrap() = Some("sig=old");
+    let error = download_from(&engine, link("old"), RequestSpec::default(), &dir, 4).await.unwrap_err();
+    assert!(matches!(error, EngineError::Http { status: 403 }), "{error:?}");
+    assert_eq!(engine.list_resumable().unwrap()[0].downloaded, saved);
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let served = server.served.load(Ordering::SeqCst);
+    let outcome = download_from(&engine, link("new"), RequestSpec::default(), &dir, 1).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    let fetched = server.served.load(Ordering::SeqCst) - served;
+    assert_eq!(fetched, data.len() as u64 - saved + 1, "the missing bytes and the one of the probe");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_link_to_another_file_starts_over() {
+    let dir = temp_dir("otherfile");
+    let data = body(12 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { piece_delay_ms: 5, ..Conf::default() }).await;
+    let engine = engine(&dir);
+    assert_eq!(download_then_pause(&engine, &server, &dir, Duration::from_millis(200)).await, DownloadOutcome::Paused);
+    let other: Arc<Vec<u8>> = Arc::new(data.iter().map(|b| b ^ 0xff).collect());
+    let second = Server::start(other.clone(), Conf { etag: Mutex::new("\"v2\"".into()), ..Conf::default() }).await;
+    download(&engine, &second, &dir, 4, Arc::default()).await.unwrap();
+    assert_file(&dir, &other);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_carry_the_given_headers_stay_short_and_reuse_connections() {
+    let dir = temp_dir("headers");
+    let data = body(24 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { keep_alive: true, cookie: Some("token=abc"), ..Conf::default() }).await;
+    let engine = engine(&dir);
+    let error = download_from(&engine, server.url(), RequestSpec::default(), &dir, 4).await.unwrap_err();
+    assert!(matches!(error, EngineError::Http { status: 403 }), "{error:?}");
+
+    let headers = HashMap::from([("Cookie".into(), "token=abc".into()), ("Range".into(), "bytes=5-6".into()), ("bad name".into(), "x".into())]);
+    let request = RequestSpec { headers, max_request_bytes: Some(1024 * 1024) };
+    let before = server.conf.connections.load(Ordering::SeqCst);
+    let outcome = download_from(&engine, server.url(), request, &dir, 4).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+    assert_eq!(server.conf.longest.load(Ordering::SeqCst), 1024 * 1024);
+    let opened = server.conf.connections.load(Ordering::SeqCst) - before;
+    assert!(opened <= 10, "{opened} connections for 24 requests");
+}
+
 /// Measures how long one slow connection holds up the others (run with `--nocapture`).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "benchmark"]
@@ -475,7 +667,7 @@ async fn one_slow_connection() {
     let log = Arc::new(SpeedLog::default());
     let start = Instant::now();
     engine(&dir)
-        .download("t1".into(), server.url(), out_dir(&dir), "f.bin".into(), 4, log.clone())
+        .download("t1".into(), server.url(), RequestSpec::default(), out_dir(&dir), "f.bin".into(), 4, log.clone())
         .await
         .unwrap();
     let log = log.0.lock().unwrap();

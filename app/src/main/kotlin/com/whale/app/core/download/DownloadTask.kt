@@ -6,20 +6,27 @@ import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 
-/** Why a download failed, so the UI can show a localized title without parsing messages. */
-enum class FailureKind(@StringRes val titleRes: Int) {
-    Generic(R.string.error_download),
-    FetchInfo(R.string.error_fetch_info),
-    AlreadyDownloaded(R.string.error_already_downloaded),
-    Storage(R.string.error_storage),
+/** What a running download is doing. [labelRes] is shown with the progress line, except while bytes simply arrive. */
+enum class DownloadPhase(@StringRes val labelRes: Int?) {
+    Connecting(R.string.state_connecting),
+
+    /** Connecting, with a part already downloaded earlier. */
+    Resuming(R.string.state_resuming),
+    Downloading(null),
+
+    /** Nothing arrives at the moment; the engine keeps trying. */
+    Reconnecting(R.string.state_reconnecting),
+
+    /** Everything is downloaded; yt-dlp merges and tags it. */
+    Processing(R.string.state_processing),
 }
 
 sealed interface DownloadState {
     data object Queued : DownloadState
     data object FetchingInfo : DownloadState
-    data class Running(val percent: Float, val line: String) : DownloadState
+    data class Running(val percent: Float, val line: String, val phase: DownloadPhase = DownloadPhase.Downloading) : DownloadState
 
-    /** A direct-link download stopped by the user; its partial file is kept and Retry resumes it. */
+    /** An engine download stopped by the user; its partial files are kept and Retry resumes it. */
     data class Paused(val downloaded: Long, val total: Long?) : DownloadState
     data class Completed(val files: List<ExportedFile>) : DownloadState
 
@@ -45,6 +52,10 @@ data class DownloadRequest(
     val titleHint: String? = null,
     /** Set when the link is a plain file handled by the Rust engine instead of yt-dlp. */
     val direct: DirectInfo? = null,
+    /** The formats the engine started with ("137+140"), so that a retry carries on with the same ones. */
+    val streamFormats: String? = null,
+    /** How often yt-dlp could not finish the streams the engine fetched. */
+    val failedMerges: Int = 0,
 )
 
 data class DownloadTask(
@@ -57,6 +68,14 @@ data class DownloadTask(
     val sizeBytes: Double?,
     val state: DownloadState,
     val createdAtMillis: Long,
-)
+) {
+    /** The Rust engine's ids for this task: the link itself, or one per stream. Empty while yt-dlp downloads. */
+    val engineIds: List<String>
+        get() = if (request.direct != null) listOf(id) else request.streamFormats?.let { StreamDownloader.idsOf(id, it.split('+').size) }.orEmpty()
+
+    /** Only the Rust engine can stop and carry on later, and only while it still downloads. */
+    val canPause: Boolean
+        get() = engineIds.isNotEmpty() && (state as? DownloadState.Running)?.let { it.phase != DownloadPhase.Processing } == true
+}
 
 

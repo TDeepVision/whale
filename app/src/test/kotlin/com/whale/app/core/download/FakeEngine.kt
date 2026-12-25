@@ -4,6 +4,7 @@ import com.whale.rust.DownloadEngineInterface
 import com.whale.rust.DownloadObserver
 import com.whale.rust.DownloadOutcome
 import com.whale.rust.ProbeResult
+import com.whale.rust.RequestSpec
 import com.whale.rust.ResumableTask
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -23,16 +24,19 @@ class FakeEngine : DownloadEngineInterface {
     var downloadBlock: suspend (taskId: String, observer: DownloadObserver) -> DownloadOutcome =
         { id, _ -> DownloadOutcome.Completed("/direct/$id/file.zip") }
     val downloads = mutableListOf<String>()
+    val requests = mutableListOf<Pair<String, RequestSpec>>()
 
     override suspend fun download(
         taskId: String,
         url: String,
+        request: RequestSpec,
         destDir: String,
         fileName: String,
         connections: UByte,
         observer: DownloadObserver,
     ): DownloadOutcome {
         downloads += taskId
+        requests += url to request
         return downloadBlock(taskId, observer)
     }
 

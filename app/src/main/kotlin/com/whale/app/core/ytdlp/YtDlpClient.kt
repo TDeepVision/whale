@@ -47,6 +47,9 @@ interface YtDlpClient {
         onProgress: (percent: Float, line: String) -> Unit,
     ): Result<String>
 
+    /** The path yt-dlp would give the finished file of [plan], without downloading anything. */
+    suspend fun outputPath(plan: DownloadPlan): Result<String>
+
     /** Runs raw yt-dlp [args] against [urls] (custom command mode). */
     suspend fun runCommand(
         urls: List<String>,

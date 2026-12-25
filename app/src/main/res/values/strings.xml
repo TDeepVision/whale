@@ -25,6 +25,12 @@
     <string name="error_download">Download failed</string>
     <string name="error_already_downloaded">Already downloaded</string>
     <string name="error_storage">Could not save the file</string>
+    <string name="error_network">No connection to the site. Check the network and retry</string>
+    <string name="error_bot_check">The site wants to know you are not a robot. Sign in under Settings &gt; Network &gt; Cookies, then retry</string>
+    <string name="error_login_required">This video needs an account. Sign in under Settings &gt; Network &gt; Cookies, then retry</string>
+    <string name="error_rate_limited">Too many requests to this site. Wait a few minutes, then retry</string>
+    <string name="error_unavailable">This video was removed or is not available in your country</string>
+    <string name="error_unsupported">This site or link is not supported</string>
     <string name="url_label">Video link</string>
     <string name="action_paste">Paste</string>
     <string name="action_clear">Clear</string>
@@ -38,6 +44,10 @@
     <string name="state_completed">Completed</string>
     <string name="state_canceled">Canceled</string>
     <string name="state_paused">Paused</string>
+    <string name="state_connecting">Connecting…</string>
+    <string name="state_resuming">Resuming…</string>
+    <string name="state_reconnecting">Connection lost, trying again…</string>
+    <string name="state_processing">Merging and saving…</string>
     <string name="task_cancel">Cancel download</string>
     <string name="task_retry">Retry</string>
     <string name="task_pause">Pause download</string>

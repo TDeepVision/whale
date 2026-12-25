@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.whale.app.R
+import com.whale.app.core.download.DownloadPhase
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
 import com.whale.app.ui.components.Thumbnail
@@ -66,8 +67,7 @@ fun TaskCard(
             when (val state = task.state) {
                 DownloadState.Queued, DownloadState.FetchingInfo -> Action(Icons.Outlined.Close, R.string.task_cancel, onCancel)
                 is DownloadState.Running -> {
-                    // Only the Rust engine can stop and carry on later.
-                    if (task.request.direct != null) Action(Icons.Outlined.Pause, R.string.task_pause, onPause)
+                    if (task.canPause) Action(Icons.Outlined.Pause, R.string.task_pause, onPause)
                     Action(Icons.Outlined.Close, R.string.task_cancel, onCancel)
                 }
                 is DownloadState.Failed -> {
@@ -103,10 +103,11 @@ private fun StateLine(state: DownloadState) {
             ProgressBar(null)
         }
         is DownloadState.Running -> {
-            ProgressBar(state.percent.takeIf { it > 0f }?.div(100f))
+            ProgressBar(state.percent.takeIf { it > 0f && state.phase != DownloadPhase.Processing }?.div(100f))
             // Wrap only between the " • " parts, never inside "34.12 MB/s".
             val line = ProgressText.format(state.line).split(" • ").joinToString(" • ") { it.replace(' ', '\u00A0').replace("/", "/\u2060") }
-            StatusText(line.isolateLtr())
+            state.phase.labelRes?.let { StatusText(stringResource(it)) }
+            if (line.isNotEmpty()) StatusText(line.isolateLtr())
         }
         is DownloadState.Paused -> {
             state.total?.takeIf { it > 0 }?.let { ProgressBar(state.downloaded.toFloat() / it) }

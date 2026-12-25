@@ -142,6 +142,7 @@ fun outputTemplateError(template: String): Int? =
     }
 
 /** Per-request choices made on the download screen. */
+@Serializable
 data class DownloadRequestOptions(
     /** Explicit yt-dlp format selector (for example "137+140"); empty means "use sorting". */
     val formatId: String = "",

@@ -140,6 +140,9 @@ object YtDlpCommandBuilder {
             addCommon(env)
             opt("--no-mtime")
             opt("--progress-template", "download:" + ProgressSmoother.TEMPLATE)
+            // Without these, a short loss of the network ends the download, or leaves a hole in the file where a piece is missing.
+            opt("--retry-sleep", "http:linear=1:5")
+            opt("--abort-on-unavailable-fragments")
             addNetworkOptions(settings, env)
             if (settings.restrictFilenames) opt("--restrict-filenames")
             if (settings.debug) opt("-v")
@@ -203,8 +206,7 @@ object YtDlpCommandBuilder {
             DownloadPlan(
                 url = url,
                 args = args,
-                // A playlist entry is downloaded through its playlist URL, which has no saved info.
-                infoJsonPath = infoJsonPath.takeIf { options.playlistUrl.isEmpty() },
+                infoJsonPath = infoJsonPath,
                 outputDir = pathBuilder.toString(),
                 isAudio = isAudio,
                 configFileContent = configContent,

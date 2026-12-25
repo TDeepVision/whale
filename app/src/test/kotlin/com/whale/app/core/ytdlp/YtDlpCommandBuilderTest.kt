@@ -58,6 +58,8 @@ class YtDlpCommandBuilderTest {
         assertFalse(p.isAudio)
         assertTrue("--no-playlist" in p.args)
         assertTrue("--embed-chapters" in p.args)
+        assertEquals("waits for the network", listOf("http:linear=1:5"), p.args.valuesOf("--retry-sleep"))
+        assertTrue("no holes", "--abort-on-unavailable-fragments" in p.args)
         assertEquals(listOf("/stage", "temp:/tmp"), p.args.valuesOf("-P"))
         assertEquals(OutputTemplates.WITH_ID, p.args.valuesOf("-o").last())
     }
@@ -274,7 +276,7 @@ class YtDlpCommandBuilderTest {
     }
 
     @Test
-    fun `the saved lookup is attached except for playlist entries`() {
+    fun `the saved lookup is attached, also for playlist entries`() {
         val withJson = YtDlpCommandBuilder.downloadPlan(
             video, DownloadSettings(), DownloadRequestOptions(), env, infoJsonPath = "/info/a.json",
         ).getOrThrow()
@@ -285,7 +287,9 @@ class YtDlpCommandBuilderTest {
             video, DownloadSettings(downloadPlaylist = true),
             DownloadRequestOptions(playlistUrl = "https://e.com/list", playlistItem = 2), env, infoJsonPath = "/info/a.json",
         ).getOrThrow()
-        assertNull(playlistEntry.infoJsonPath)
+        // The lookup of one entry holds the playlist fields too, so its file name stays the same.
+        assertEquals("/info/a.json", playlistEntry.infoJsonPath)
+        assertEquals("https://e.com/list", playlistEntry.url)
     }
 
     @Test

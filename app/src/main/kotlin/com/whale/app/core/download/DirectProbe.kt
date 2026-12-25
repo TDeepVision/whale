@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,7 +37,7 @@ class DirectProbe @Inject constructor(
     /** Name and size when the link is a plain file; `null` when it is a page, failed, slowed down or proxied. */
     suspend fun probe(url: String, settings: DownloadSettings, timeoutMillis: Long = TIMEOUT_MILLIS): DirectInfo? {
         // The Rust engine has no proxy support and no speed limit; yt-dlp handles the link then.
-        if (settings.useProxy || settings.rateLimit) return null
+        if (settings.useProxy || settings.rateLimit || isKnownPage(url)) return null
         val deferred = synchronized(entries) {
             val key = url.trim()
             entries[key]?.takeIf { isUsable(it) } ?: start(key).also { entries[key] = it }
@@ -57,7 +58,17 @@ class DirectProbe @Inject constructor(
             .onFailure { if (it is CancellationException) throw it }
     }
 
+    /** Pages of these sites are never plain files, so the question would only cost time. */
+    private fun isKnownPage(url: String): Boolean {
+        val host = runCatching { URI(url.trim()).host }.getOrNull()?.lowercase() ?: return false
+        return host in PAGE_SITES || host.substringAfter('.') in PAGE_SITES && host.substringBefore('.') in PAGE_PREFIXES
+    }
+
     companion object {
+        private val PAGE_SITES = setOf("youtube.com", "youtu.be", "tiktok.com", "x.com", "twitter.com")
+
+        /** Other subdomains of these sites can serve files. */
+        private val PAGE_PREFIXES = setOf("www", "m", "mobile", "music", "vm", "vt")
         const val TIMEOUT_MILLIS = 5_000L
         private const val MAX_ENTRIES = 16
     }

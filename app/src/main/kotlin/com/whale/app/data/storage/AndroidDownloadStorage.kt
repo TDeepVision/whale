@@ -17,6 +17,8 @@ class AndroidDownloadStorage @Inject constructor(
     private val externalFiles: File get() = context.getExternalFilesDir(null) ?: context.filesDir
     private val stagingRoot: File get() = File(externalFiles, "staging").ensureDir()
     private val directRoot: File get() = File(externalFiles, "rust_dl")
+    /** Internal and never backed up: a lookup can hold cookies of the site. */
+    private val resumeRoot: File get() = File(context.noBackupFilesDir, "resume")
     private val tempRoot: File get() = File(externalFiles, "tmp")
     private val infoDir: File get() = File(context.cacheDir, "info-json").ensureDir()
     private val cacheRoot: File get() = File(context.cacheDir, "ytdlp")
@@ -61,7 +63,19 @@ class AndroidDownloadStorage @Inject constructor(
 
     override fun deleteDirectDir(taskId: String) {
         File(directRoot, taskId).deleteRecursively()
+        File(resumeRoot, taskId).deleteRecursively()
     }
+
+    override fun saveResume(taskId: String, request: String, infoJson: String) {
+        val dir = File(resumeRoot, taskId).ensureDir()
+        File(dir, "info.json").writeText(infoJson)
+        File(dir, "request.json").writeText(request)
+    }
+
+    override fun readResume(taskId: String): Pair<String, String>? = runCatching {
+        val dir = File(resumeRoot, taskId)
+        File(dir, "request.json").readText() to File(dir, "info.json").readText()
+    }.getOrNull()
 
     override fun directDirIds(): Set<String> =
         directRoot.listFiles { f -> f.isDirectory }?.map { it.name }?.toSet().orEmpty()
@@ -86,6 +100,7 @@ class AndroidDownloadStorage @Inject constructor(
             stagingRoot,
             tempRoot,
             directRoot,
+            resumeRoot,
             infoDir,
             cacheRoot,
         ),

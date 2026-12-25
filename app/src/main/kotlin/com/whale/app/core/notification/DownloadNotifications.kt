@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.whale.app.MainActivity
 import com.whale.app.R
+import com.whale.app.core.download.DownloadPhase
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
 import com.whale.app.core.files.FileOpener
@@ -70,8 +71,9 @@ class DownloadNotifications @Inject constructor(
     fun clear(taskId: String) = manager.cancel(notificationId(taskId))
 
     private fun runningNotification(task: DownloadTask, state: DownloadState.Running): Notification {
-        val builder = progressBuilder(task).setContentText(ProgressText.format(state.line).take(MAX_LINE).isolateLtr())
-        return if (state.percent > 0f) {
+        val label = state.phase.labelRes?.let(context::getString) ?: ProgressText.format(state.line).take(MAX_LINE).isolateLtr()
+        val builder = progressBuilder(task).setContentText(label)
+        return if (state.percent > 0f && state.phase != DownloadPhase.Processing) {
             builder.setProgress(100, state.percent.roundToInt().coerceIn(0, 100), false).build()
         } else {
             builder.setProgress(0, 0, true).build()

@@ -12,8 +12,10 @@ uniffi::setup_scaffolding!();
 mod database;
 mod downloader;
 mod parser;
+mod ranges;
 
 use database::{Db, with_db};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::collections::HashMap;
 use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,15 @@ pub enum DownloadOutcome {
     Completed { path: String },
     /// Partial file and offsets are kept; call `download` again with the same task id to resume.
     Paused,
+}
+
+/// How to ask the server for a file, beyond its URL. Never saved, so a resumed download must pass it again.
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct RequestSpec {
+    /// Sent with every request; for example the cookies and referrer a media site expects.
+    pub headers: HashMap<String, String>,
+    /// Largest number of bytes to ask for at once, for servers that slow down or refuse longer requests.
+    pub max_request_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -102,7 +113,8 @@ impl From<reqwest::Error> for EngineError {
     fn from(e: reqwest::Error) -> Self {
         match e.status() {
             Some(status) => Self::Http { status: status.as_u16() },
-            None => Self::Network { msg: e.to_string() },
+            // Links of media sites are signed, and this text ends up in error reports.
+            None => Self::Network { msg: e.without_url().to_string() },
         }
     }
 }
@@ -151,7 +163,7 @@ impl DownloadEngine {
         std::fs::create_dir_all(&state_dir)?;
         let db = Db::open(&Path::new(&state_dir).join("state.db"))?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(4)
+            .worker_threads(std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4)))
             .thread_name("whale-dl")
             .enable_all()
             .build()?;
@@ -172,7 +184,7 @@ impl DownloadEngine {
     /// Asks the server about `url` (one GET whose body is not read).
     pub async fn probe(&self, url: String) -> Result<ProbeResult, EngineError> {
         let client = self.client.clone();
-        let probe = self.spawn(async move { downloader::probe(&client, &url).await }).await?;
+        let probe = self.spawn(async move { downloader::probe(&client, &url, &HeaderMap::new()).await }).await?;
         Ok(ProbeResult {
             is_direct_file: probe.is_direct_file,
             total_bytes: probe.total,
@@ -182,12 +194,14 @@ impl DownloadEngine {
         })
     }
 
-    /// Downloads `url` to `dest_dir/file_name`, resuming saved progress for `task_id` when the URL matches.
+    /// Downloads `url` to `dest_dir/file_name`, resuming saved progress for `task_id` when it is still the same file,
+    /// also behind a new URL. `connections` is the most it opens; it uses fewer when more gain nothing.
     /// Returns once completed or paused. Cancelling the Kotlin coroutine pauses the download.
     pub async fn download(
         &self,
         task_id: String,
         url: String,
+        request: RequestSpec,
         dest_dir: String,
         file_name: String,
         connections: u8,
@@ -208,6 +222,7 @@ impl DownloadEngine {
         let job = downloader::Job {
             task_id: task_id.clone(),
             url,
+            options: downloader::RequestOptions { headers: header_map(&request.headers), max_bytes: request.max_request_bytes },
             dest: PathBuf::from(dest_dir).join(parser::sanitize_file_name(&file_name)),
             connections,
             client: self.client.clone(),
@@ -284,6 +299,18 @@ impl Drop for DownloadEngine {
             runtime.shutdown_background();
         }
     }
+}
+
+/// Headers the engine sets itself, or that would change how the body arrives.
+const OWN_HEADERS: [&str; 6] = ["range", "if-range", "accept-encoding", "connection", "host", "content-length"];
+
+/// Leaves out what is not a valid header, instead of failing the download for it.
+fn header_map(headers: &HashMap<String, String>) -> HeaderMap {
+    headers
+        .iter()
+        .filter(|(name, _)| !OWN_HEADERS.contains(&name.to_ascii_lowercase().as_str()))
+        .filter_map(|(name, value)| Some((HeaderName::try_from(name).ok()?, HeaderValue::try_from(value).ok()?)))
+        .collect()
 }
 
 /// A panic elsewhere must not make every later call fail, so poisoning is ignored.

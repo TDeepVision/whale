@@ -36,6 +36,19 @@ class DirectProbeTest {
     }
 
     @Test
+    fun `pages of YouTube, TikTok and X are not asked, their file servers are`() = runTest {
+        val engine = FakeEngine().apply { probeResult = Result.success(direct()) }
+        val probe = DirectProbe(dagger.Lazy { engine }, this, StandardTestDispatcher(testScheduler))
+
+        listOf("https://www.youtube.com/watch?v=1", "https://youtu.be/1", "https://vm.tiktok.com/1/", "https://www.tiktok.com/@a/video/1", "https://x.com/a/status/1", "https://mobile.twitter.com/a/status/1")
+            .forEach { assertNull(it, probe.probe(it, settings)) }
+        assertEquals(0, engine.probeCount)
+
+        listOf("https://video.twimg.com/a.mp4", "https://v16-web.tiktok.com/a.mp4", "https://notyoutube.com/a.zip").forEach { probe.probe(it, settings) }
+        assertEquals(3, engine.probeCount)
+    }
+
+    @Test
     fun `results are cached but failures are retried`() = runTest {
         val engine = FakeEngine().apply { probeResult = Result.success(direct()) }
         val probe = DirectProbe(dagger.Lazy { engine }, this, StandardTestDispatcher(testScheduler))

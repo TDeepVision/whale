@@ -37,11 +37,17 @@ interface DownloadStorage {
     /** Folder for a direct-link download: `rust_dl/<taskId>`, created if missing. Never deleted by [cleanup] or [cleanupAll]. */
     fun directDir(taskId: String): File
 
-    /** Deletes the folder of a direct-link download; no error if it is missing. */
+    /** Deletes the folder of a direct-link or stream download and its resume data; no error if they are missing. */
     fun deleteDirectDir(taskId: String)
 
     /** Task ids that have a direct-link folder under `rust_dl/` (empty if there is none). */
     fun directDirIds(): Set<String>
+
+    /** Keeps what is needed to carry on with a stream download after an app restart: the [request] and its lookup. */
+    fun saveResume(taskId: String, request: String, infoJson: String)
+
+    /** The saved request and lookup, or null when there are none. */
+    fun readResume(taskId: String): Pair<String, String>?
 
     /** Free bytes on the volume holding [dir]. */
     fun usableBytes(dir: File): Long

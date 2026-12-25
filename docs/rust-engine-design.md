@@ -201,6 +201,18 @@ pub trait DownloadObserver: Send + Sync {
   - The history keeps non-media files (such as `.zip`) for direct tasks.
   - The seam is the generated `DownloadEngineInterface`, injected as `dagger.Lazy`; JVM tests fake it directly.
 
+- **Changes (2026-12-25).** These replace the parts of 4.1 to 4.3 they contradict.
+  - `download()` takes a `RequestSpec` (headers, longest request). Headers are never saved; Kotlin passes them again.
+  - `ranges.rs` hands out the work: one range per connection, and an idle worker splits the largest one or takes over one that
+    received nothing for 5 s (doubling with each takeover). Split ranges are saved, so the `chunks` rows of a task change while it runs (same schema).
+  - Files under 10 MB use one connection (`ranges::connections_for`): splitting a range throws away bytes that are on their way.
+  - Up to 8 connections at the start; more, up to the setting, only while each step makes it at least 10 % faster. A 429/503 sheds
+    connections; after 15 quiet seconds they come back one by one.
+  - Data is written in blocks of up to 256 KiB (at least every 200 ms) instead of one trip to the disk thread per network read.
+  - Without any data for 60 s the download fails; before that it keeps trying, also after a change of network.
+  - A new URL for a saved task resumes it when size and validator are the same.
+  - A video is one engine task per stream: `<taskId>.0`, `<taskId>.1`.
+
 ### 4.5 Build integration
 
 - **Toolchain (one-time, Phase 0):**

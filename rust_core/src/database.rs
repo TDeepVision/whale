@@ -2,7 +2,7 @@
 //! Only range-capable downloads with a known size are stored; others restart from zero.
 
 use crate::EngineError;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -51,6 +51,8 @@ impl Db {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // With WAL this is still safe against corruption, but no longer waits for the disk at every progress save.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {
@@ -68,25 +70,27 @@ impl Db {
             "INSERT INTO tasks (task_id, url, dest_path, total, validator) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![task.task_id, task.url, task.dest_path, task.total as i64, task.validator],
         )?;
-        for (idx, c) in chunks.iter().enumerate() {
-            tx.execute(
-                "INSERT INTO chunks (task_id, idx, start, end_, offset_) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![task.task_id, idx as i64, c.start as i64, c.end as i64, c.offset as i64],
-            )?;
-        }
+        insert_chunks(&tx, &task.task_id, chunks)?;
         tx.commit()
     }
 
-    /// Updates offsets only; a task deleted meanwhile (discard) stays deleted.
-    pub fn save_offsets(&mut self, task_id: &str, offsets: &[u64]) -> rusqlite::Result<()> {
+    /// Replaces the saved ranges, which can be split while they are downloaded. A task deleted meanwhile (discard)
+    /// stays deleted.
+    pub fn save_chunks(&mut self, task_id: &str, chunks: &[ChunkRow]) -> rusqlite::Result<()> {
         let tx = self.conn.transaction()?;
-        for (idx, offset) in offsets.iter().enumerate() {
-            tx.execute(
-                "UPDATE chunks SET offset_ = ?1 WHERE task_id = ?2 AND idx = ?3",
-                params![*offset as i64, task_id, idx as i64],
-            )?;
+        let exists = tx.query_row("SELECT 1 FROM tasks WHERE task_id = ?1", [task_id], |_| Ok(())).optional()?.is_some();
+        if !exists {
+            return Ok(());
         }
+        tx.execute("DELETE FROM chunks WHERE task_id = ?1", [task_id])?;
+        insert_chunks(&tx, task_id, chunks)?;
         tx.commit()
+    }
+
+    /// The same file now has another link.
+    pub fn set_url(&mut self, task_id: &str, url: &str) -> rusqlite::Result<()> {
+        self.conn.execute("UPDATE tasks SET url = ?1 WHERE task_id = ?2", [url, task_id])?;
+        Ok(())
     }
 
     pub fn load(&self, task_id: &str) -> rusqlite::Result<Option<(TaskRow, Vec<ChunkRow>)>> {
@@ -144,6 +148,14 @@ impl Db {
     }
 }
 
+fn insert_chunks(tx: &Transaction, task_id: &str, chunks: &[ChunkRow]) -> rusqlite::Result<()> {
+    let mut insert = tx.prepare_cached("INSERT INTO chunks (task_id, idx, start, end_, offset_) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    for (idx, c) in chunks.iter().enumerate() {
+        insert.execute(params![task_id, idx as i64, c.start as i64, c.end as i64, c.offset as i64])?;
+    }
+    Ok(())
+}
+
 pub(crate) fn downloaded(chunks: &[ChunkRow]) -> u64 {
     chunks.iter().map(|c| c.offset - c.start).sum()
 }
@@ -177,16 +189,19 @@ mod tests {
         };
         let chunks = [ChunkRow { start: 0, end: 49, offset: 0 }, ChunkRow { start: 50, end: 99, offset: 50 }];
         db.insert_task(&task, &chunks).unwrap();
-        db.save_offsets("t1", &[10, 60]).unwrap();
+        // The second range was split meanwhile.
+        let split = [ChunkRow { start: 0, end: 49, offset: 10 }, ChunkRow { start: 50, end: 79, offset: 60 }, ChunkRow { start: 80, end: 99, offset: 80 }];
+        db.save_chunks("t1", &split).unwrap();
+        db.set_url("t1", "https://x/new").unwrap();
         let (loaded, saved) = db.load("t1").unwrap().unwrap();
-        assert_eq!(loaded, task);
-        assert_eq!(saved[0].offset, 10);
+        assert_eq!(loaded, TaskRow { url: "https://x/new".into(), ..task });
+        assert_eq!(saved, split);
         assert_eq!(downloaded(&saved), 20);
         assert_eq!(db.list().unwrap().len(), 1);
         db.delete("t1").unwrap();
         assert!(db.load("t1").unwrap().is_none());
-        // Offsets for a deleted task are a no-op, not a resurrection.
-        db.save_offsets("t1", &[1, 2]).unwrap();
+        // Progress for a deleted task is a no-op, not a resurrection.
+        db.save_chunks("t1", &split).unwrap();
         assert!(db.list().unwrap().is_empty());
         drop(db);
         // Reopening keeps the schema.

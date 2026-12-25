@@ -21,11 +21,13 @@ import com.whale.rust.ResumableTask
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -52,6 +54,9 @@ class DownloadManagerTest {
     private class FakeClient : YtDlpClient {
         var infoResult: Result<VideoInfo> = Result.failure(IllegalStateException("not set"))
         private fun videoJson(v: VideoInfo) = YtDlpJson.encodeToString(VideoInfo.serializer(), v)
+
+        /** Raw answer of the video lookup instead of [infoResult]. */
+        var videoJson: String? = null
         var downloadBlock: suspend (DownloadPlan, (Float, String) -> Unit) -> Result<String> = { _, _ -> Result.success("") }
         val downloads = mutableListOf<DownloadPlan>()
 
@@ -59,6 +64,7 @@ class DownloadManagerTest {
         var fetchCount = 0
         var mediaFetchCount = 0
         var beforeMediaResult: suspend () -> Unit = {}
+        var beforeVideoResult: suspend () -> Unit = {}
 
         override suspend fun fetchMediaJson(url: String, settings: DownloadSettings, env: DownloadEnvironment): Result<String> {
             mediaFetchCount++
@@ -68,7 +74,8 @@ class DownloadManagerTest {
 
         override suspend fun fetchVideoJson(url: String, settings: DownloadSettings, env: DownloadEnvironment, playlistItem: Int): Result<String> {
             fetchCount++
-            return infoResult.map { videoJson(it) }
+            beforeVideoResult()
+            return infoResult.map { videoJson ?: videoJson(it) }
         }
 
         var reselectCount = 0
@@ -82,6 +89,10 @@ class DownloadManagerTest {
             downloads += plan
             return downloadBlock(plan, onProgress)
         }
+
+        var outputPath: Result<String> = Result.failure(IllegalStateException("not set"))
+        var outputPathCount = 0
+        override suspend fun outputPath(plan: DownloadPlan) = outputPath.also { outputPathCount++ }
 
         val commands = mutableListOf<List<String>>()
         var commandBlock: suspend (List<String>) -> Result<String> = { Result.success("") }
@@ -101,18 +112,22 @@ class DownloadManagerTest {
         val deletedDirect = mutableListOf<String>()
         var directIds = emptySet<String>()
         var usable = Long.MAX_VALUE
+        var workRoot = ""
         override fun environment(taskId: String, av1HardwareDecoding: Boolean) = DownloadEnvironment(
-            stagingDir = "/stage/$taskId", tempDir = "/tmp/$taskId", cacheDir = "/cache", cookiesFile = "/c", archiveFile = "/a",
+            stagingDir = "$workRoot/stage/$taskId", tempDir = "$workRoot/tmp/$taskId", cacheDir = "/cache", cookiesFile = "/c", archiveFile = "/a",
             configFile = "/cfg", av1HardwareDecoding = av1HardwareDecoding,
         )
         override fun readArchive() = archive
         override fun writeArchive(content: String) { archive = content }
         override fun writeConfigFile(taskId: String, content: String) = Unit
-        override fun stagingDir(taskId: String) = File("/stage/$taskId")
+        override fun stagingDir(taskId: String) = File("$workRoot/stage/$taskId")
         var directRoot = File("/direct")
         override fun directDir(taskId: String) = File(directRoot, taskId)
         override fun deleteDirectDir(taskId: String) { deletedDirect += taskId }
         override fun directDirIds() = directIds
+        val resume = mutableMapOf<String, Pair<String, String>>()
+        override fun saveResume(taskId: String, request: String, infoJson: String) { resume[taskId] = request to infoJson }
+        override fun readResume(taskId: String) = resume[taskId]
         override fun usableBytes(dir: File) = usable
         override fun cleanup(taskId: String) { cleaned += taskId }
         override fun cleanupAll() { cleaned += "*" }
@@ -155,7 +170,8 @@ class DownloadManagerTest {
         var engineLoads = 0
         val probe = DirectProbe(dagger.Lazy { engine }, scope, dispatcher)
         val manager = DownloadManager(
-            client, fetcher, storage, exporter, history, device, probe, dagger.Lazy { engineLoads++; engine }, scope, dispatcher,
+            client, fetcher, storage, exporter, history, device, probe, dagger.Lazy { engineLoads++; engine },
+            StreamDownloader(dagger.Lazy { engine }, storage), scope, dispatcher,
         )
         fun state(id: String) = manager.tasks.value.first { it.id == id }.state
     }
@@ -272,13 +288,41 @@ class DownloadManagerTest {
     @Test
     fun `an unreachable SponsorBlock does not discard the download`() = runTest {
         val f = Fixture(this).apply {
-            client.downloadBlock = { _, _ -> Result.failure(RuntimeException("Unable to communicate with SponsorBlock API")) }
+            client.downloadBlock = { plan, _ ->
+                if ("--no-sponsorblock" in plan.args) Result.success("") else Result.failure(RuntimeException("Unable to communicate with SponsorBlock API"))
+            }
         }
 
         val id = f.manager.enqueue(request(info = video, settings = DownloadSettings(sponsorBlock = true)))
         advanceUntilIdle()
 
         assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals("downloaded again without it", 2, f.client.downloads.size)
+    }
+
+    @Test
+    fun `without a network an unreachable SponsorBlock is not a finished download`() = runTest {
+        val f = Fixture(this).apply {
+            client.downloadBlock = { plan, _ ->
+                Result.failure(RuntimeException(if ("--no-sponsorblock" in plan.args) "Unable to download video data" else "Unable to communicate with SponsorBlock API"))
+            }
+        }
+
+        val id = f.manager.enqueue(request(info = video, settings = DownloadSettings(sponsorBlock = true)))
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Failed)
+        assertTrue(f.exporter.dirs.isEmpty())
+    }
+
+    @Test
+    fun `a download that ends without a file has failed`() = runTest {
+        val f = Fixture(this).apply { exporter.result = Result.success(emptyList()) }
+
+        val id = f.manager.enqueue(request(info = video))
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Failed)
     }
 
     @Test
@@ -937,6 +981,16 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun `a lookup that fails for lack of a network is tried once more`() = runTest {
+        val f = Fixture(this)
+        f.client.infoResult = Result.failure(IllegalStateException("ERROR: Unable to download webpage: [Errno 7] No address associated with hostname"))
+        f.client.beforeMediaResult = { if (f.client.mediaFetchCount == 2) f.client.infoResult = Result.success(video) }
+
+        assertTrue(f.fetcher.fetch("https://e.com/v", DownloadSettings()).isSuccess)
+        assertEquals(2, f.client.mediaFetchCount)
+    }
+
+    @Test
     fun `a link that points to a playlist falls back to a video lookup for downloading`() = runTest {
         val f = Fixture(this).apply { client.infoResult = Result.success(video) }
         // Looks like a playlist to the flat lookup: simulate by pre-loading a playlist result.
@@ -1078,7 +1132,6 @@ class DownloadManagerTest {
         assertTrue(f.state(id) is DownloadState.Completed)
         assertEquals(2, f.client.downloads.size)
         assertEquals("/info/big.json", f.client.downloads[1].infoJsonPath)
-        assertFalse("--abort-on-unavailable-fragments" in f.client.downloads[1].args)
     }
 
     @Test
@@ -1103,6 +1156,322 @@ class DownloadManagerTest {
             val f = Fixture(this)
             bigDownload(f, settings)
             assertEquals("/info/big.json", f.client.downloads.single().infoJsonPath)
+        }
+    }
+
+    // ---- video and audio streams through the Rust engine -----------------------------------------
+
+    private fun streamsJson(sig: String) = """{"id":"v1","title":"Hello","webpage_url":"https://e.com/v","formats":[
+        {"format_id":"251","ext":"webm","url":"https://r1.googlevideo.com/a?sig=$sig","protocol":"https","filesize":10,"downloader_options":{"http_chunk_size":10485760}},
+        {"format_id":"315","ext":"webm","url":"https://r1.googlevideo.com/v?sig=$sig","protocol":"https","filesize":100,"http_headers":{"User-Agent":"UA"}}]}"""
+
+    /** A download whose streams the engine can fetch; the engine writes real files into [folder]. */
+    private fun TestScope.streamFixture(): Fixture = Fixture(this).apply {
+        storage.workRoot = folder.root.invariantSeparatorsPath
+        storage.directRoot = File(folder.root, "rust_dl")
+        storage.infoJson["/info/s.json"] = streamsJson("old")
+        client.outputPath = Result.success("${storage.workRoot}/stage/ID/Hello [v1].webm")
+        // Long enough for yt-dlp to name the file meanwhile.
+        engine.downloadBlock = { id, _ -> delay(2_000); writeStream(id) }
+    }
+
+    private fun Fixture.writeStream(engineId: String): DownloadOutcome {
+        val file = File(storage.directDir(engineId.substringBefore('.')), engineId.substringAfter('.') + ".webm")
+        file.parentFile!!.mkdirs()
+        file.writeText(engineId)
+        return DownloadOutcome.Completed(file.path)
+    }
+
+    private fun Fixture.start(settings: DownloadSettings = DownloadSettings()): String {
+        val id = manager.enqueue(request(info = big, settings = settings).copy(infoJsonPath = "/info/s.json"))
+        client.outputPath = client.outputPath.map { it.replace("ID", id) }
+        return id
+    }
+
+    @Test
+    fun `the engine fetches video and audio and yt-dlp only merges them`() = runTest {
+        val f = streamFixture()
+        var found = emptyList<String>()
+        f.client.downloadBlock = { _, _ -> found = File(folder.root, "tmp").walk().filter { it.isFile }.map { it.name }.sorted().toList(); Result.success("") }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id).toString(), f.state(id) is DownloadState.Completed)
+        assertEquals(listOf("$id.0", "$id.1"), f.engine.downloads)
+        assertEquals(mapOf("User-Agent" to "UA"), f.engine.requests[0].second.headers)
+        assertEquals(10485760uL, f.engine.requests[1].second.maxRequestBytes)
+        assertEquals(listOf("Hello [v1].f251.webm", "Hello [v1].f315.webm"), found)
+        val plan = f.client.downloads.single()
+        assertEquals("/info/s.json", plan.infoJsonPath)
+        assertEquals("315+251", plan.args[plan.args.lastIndexOf("-f") + 1])
+        assertEquals("force", plan.args[plan.args.indexOf("--fixup") + 1])
+        assertEquals(listOf(id), f.storage.deletedDirect)
+    }
+
+    @Test
+    fun `without a known name yt-dlp reads the finished streams from disk`() = runTest {
+        val f = streamFixture()
+        f.client.outputPath = Result.failure(IllegalStateException("x"))
+        var json = ""
+        f.client.downloadBlock = { plan, _ -> json = f.storage.infoJson.getValue(plan.infoJsonPath!!); Result.success("") }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertTrue("--enable-file-urls" in f.client.downloads.single().args)
+        assertFalse(json.contains("googlevideo"))
+        assertTrue(json, json.contains("file:///") && json.contains("/$id/0.webm"))
+    }
+
+    @Test
+    fun `an expired link is looked up again and the finished parts are kept`() = runTest {
+        val f = streamFixture()
+        f.client.infoResult = Result.success(video)
+        f.client.videoJson = streamsJson("new")
+        f.engine.downloadBlock = { id, _ ->
+            val link = f.engine.requests.last().first
+            when {
+                id.endsWith(".1") -> f.writeStream(id)
+                link.contains("sig=old") -> { delay(10); throw EngineException.Http(403u) }
+                else -> f.writeStream(id)
+            }
+        }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id).toString(), f.state(id) is DownloadState.Completed)
+        assertEquals(1, f.client.fetchCount)
+        assertEquals("the audio is not fetched twice", listOf("$id.0", "$id.1", "$id.0"), f.engine.downloads)
+        assertTrue(f.engine.discarded.isEmpty())
+    }
+
+    @Test
+    fun `a site that serves only the start of a file is not looked up again and again`() = runTest {
+        val f = streamFixture()
+        f.client.infoResult = Result.success(video)
+        f.client.videoJson = streamsJson("new")
+        var saved = 0uL
+        f.engine.downloadBlock = { id, _ ->
+            saved++
+            f.engine.resumable = Result.success(listOf(ResumableTask(id, "u", "d", saved, 100uL)))
+            throw EngineException.Http(403u)
+        }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(0, f.client.fetchCount)
+        assertEquals("yt-dlp downloads it", "/info/s.json", f.client.downloads.single().infoJsonPath)
+    }
+
+    @Test
+    fun `a small file is handed over without waiting for its name`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { id, _ -> delay(300); f.writeStream(id) }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(0, f.client.outputPathCount)
+        assertTrue("--enable-file-urls" in f.client.downloads.single().args)
+    }
+
+    @Test
+    fun `pause also stops streams that have not started yet`() = runTest {
+        val f = streamFixture()
+        f.client.infoResult = Result.success(video)
+        f.client.videoJson = streamsJson("new")
+        f.client.beforeVideoResult = { delay(5_000) }
+        f.engine.downloadBlock = { id, _ -> if (id.endsWith(".1")) f.writeStream(id) else { delay(10); throw EngineException.Http(403u) } }
+        val id = f.start()
+        advanceTimeBy(1_000)
+        assertEquals("the new lookup runs", 1, f.client.fetchCount)
+
+        f.manager.pause(id)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id).toString(), f.state(id) is DownloadState.Paused)
+        assertEquals(2, f.engine.downloads.size)
+    }
+
+    @Test
+    fun `a link refused from the start goes to yt-dlp without another lookup`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { _, _ -> throw EngineException.Http(403u) }
+
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(0, f.client.fetchCount)
+        assertEquals("/info/s.json", f.client.downloads.single().infoJsonPath)
+        assertFalse("--enable-file-urls" in f.client.downloads.single().args)
+        assertEquals(listOf("$id.0", "$id.1"), f.engine.discarded)
+        assertTrue(f.manager.tasks.value.single().engineIds.isEmpty())
+    }
+
+    @Test
+    fun `a lost connection fails with a clear cause and Retry carries on`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { id, _ -> if (id.endsWith(".1")) f.writeStream(id) else { delay(10); throw EngineException.Network("x") } }
+        val id = f.start()
+        advanceUntilIdle()
+
+        assertEquals(FailureKind.Network, (f.state(id) as DownloadState.Failed).kind)
+        assertTrue(f.client.downloads.isEmpty() && f.engine.discarded.isEmpty() && f.storage.deletedDirect.isEmpty())
+
+        f.engine.downloadBlock = { engineId, _ -> f.writeStream(engineId) }
+        f.manager.retry(id)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(listOf("$id.0", "$id.1", "$id.0"), f.engine.downloads)
+    }
+
+    @Test
+    fun `streams can be paused, survive a restart, and carry on`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { id, _ -> if (id.endsWith(".1")) f.writeStream(id) else { f.engine.pauseSignal.await(); DownloadOutcome.Paused } }
+        val id = f.start()
+        runCurrent()
+        assertTrue(f.manager.tasks.value.single().canPause)
+        f.manager.pause(id)
+        advanceUntilIdle()
+        assertTrue(f.state(id) is DownloadState.Paused)
+        assertTrue(f.engine.discarded.isEmpty())
+
+        val next = streamFixture()
+        next.storage.infoJson.clear()
+        next.storage.resume += f.storage.resume
+        next.storage.directIds = setOf(id)
+        next.engine.resumable = Result.success(listOf(ResumableTask("$id.0", "https://r1.googlevideo.com/v", "x/0.webm", 60uL, 100uL)))
+        next.manager.restorePaused(DownloadSettings())
+        advanceUntilIdle()
+        val paused = next.state(id) as DownloadState.Paused
+        assertEquals(60 + "$id.1".length.toLong(), paused.downloaded)
+        assertTrue(next.engine.discarded.isEmpty() && next.storage.deletedDirect.isEmpty())
+
+        next.manager.retry(id)
+        next.client.outputPath = next.client.outputPath.map { it.replace("ID", id) }
+        advanceUntilIdle()
+        assertTrue(next.state(id).toString(), next.state(id) is DownloadState.Completed)
+        assertEquals(listOf("$id.0"), next.engine.downloads)
+        assertEquals("no new lookup", 0, next.client.fetchCount)
+    }
+
+    @Test
+    fun `cancel forgets both streams`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { _, _ -> awaitCancellation() }
+        val id = f.start()
+        runCurrent()
+
+        f.manager.cancel(id)
+        advanceUntilIdle()
+
+        assertEquals(DownloadState.Canceled, f.state(id))
+        assertEquals(listOf("$id.0", "$id.1"), f.engine.discarded)
+        assertEquals(listOf(id), f.storage.deletedDirect)
+    }
+
+    @Test
+    fun `a failed merge keeps the streams for the retry`() = runTest {
+        val f = streamFixture()
+        f.client.downloadBlock = { _, _ -> Result.failure(RuntimeException("ERROR: Postprocessing: Conversion failed!")) }
+        val id = f.start()
+        advanceUntilIdle()
+        assertTrue(f.state(id) is DownloadState.Failed)
+
+        f.client.downloadBlock = { _, _ -> Result.success("") }
+        f.manager.retry(id)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(listOf("$id.0", "$id.1"), f.engine.downloads)
+    }
+
+    @Test
+    fun `streams that cannot be merged twice are downloaded again`() = runTest {
+        val f = streamFixture()
+        f.client.downloadBlock = { _, _ -> Result.failure(RuntimeException("ERROR: Postprocessing: Conversion failed!")) }
+        val id = f.start()
+        advanceUntilIdle()
+        f.manager.retry(id)
+        advanceUntilIdle()
+        assertEquals(2, f.engine.downloads.size)
+        assertEquals(listOf(id), f.storage.deletedDirect)
+        assertTrue(f.manager.tasks.value.single().engineIds.isEmpty())
+    }
+
+    /** A post on X that yt-dlp would download as HLS, but that is also there as one file. */
+    private suspend fun TestScope.startPost(f: Fixture, settings: DownloadSettings = DownloadSettings(), formatId: String = ""): String {
+        val json = """{"id":"p1","title":"Post","extractor_key":"Twitter","webpage_url":"https://x.com/a/status/1",
+            "requested_formats":[{"format_id":"hls-1","protocol":"m3u8_native","vcodec":"avc1.64","acodec":"none","height":1080}],
+            "formats":[{"format_id":"hls-1","url":"https://v/1.m3u8","protocol":"m3u8_native","ext":"mp4","vcodec":"avc1.64","acodec":"none","height":1080},
+            {"format_id":"http-10368","url":"https://v/1.mp4","protocol":"https","ext":"mp4","height":1080,"tbr":10368}]}"""
+        f.storage.infoJson["/info/p.json"] = json
+        val id = f.manager.enqueue(
+            request(info = YtDlpJson.decodeFromString<VideoInfo>(json), settings = settings)
+                .copy(infoJsonPath = "/info/p.json", options = DownloadRequestOptions(formatId = formatId)),
+        )
+        advanceUntilIdle()
+        return id
+    }
+
+    private fun formatOf(plan: DownloadPlan): String? = plan.args.lastIndexOf("-f").takeIf { it >= 0 }?.let { plan.args[it + 1] }
+
+    @Test
+    fun `a post on X is fetched as one file by the engine`() = runTest {
+        val f = streamFixture()
+        val id = startPost(f)
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(listOf("$id.0"), f.engine.downloads)
+        assertEquals("http-10368", formatOf(f.client.downloads.single()))
+    }
+
+    @Test
+    fun `a post on X falls back to HLS when its file is refused`() = runTest {
+        val f = streamFixture()
+        f.engine.downloadBlock = { _, _ -> throw EngineException.Http(403u) }
+        f.client.downloadBlock = { plan, _ ->
+            if (formatOf(plan) == "http-10368") Result.failure(RuntimeException("unable to download video data: HTTP Error 403: Forbidden")) else Result.success("")
+        }
+
+        val id = startPost(f)
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals("yt-dlp picks HLS itself", listOf("http-10368", null), f.client.downloads.map(::formatOf))
+        assertTrue("the shared lookup is kept", "/info/p.json" in f.storage.infoJson)
+    }
+
+    @Test
+    fun `on X the file is also preferred without the engine, but never over the user's choice`() = runTest {
+        val limited = streamFixture()
+        startPost(limited, DownloadSettings(rateLimit = true))
+        assertTrue(limited.engine.downloads.isEmpty())
+        assertEquals("http-10368", formatOf(limited.client.downloads.single()))
+
+        val chosen = streamFixture()
+        startPost(chosen, formatId = "hls-1")
+        assertEquals("hls-1", formatOf(chosen.client.downloads.single()))
+    }
+
+    @Test
+    fun `settings the engine does not support leave the streams to yt-dlp`() = runTest {
+        listOf(
+            DownloadSettings(useProxy = true, proxyUrl = "http://p"), DownloadSettings(rateLimit = true),
+            DownloadSettings(useAria2c = true), DownloadSettings(forceIpv4 = true),
+        ).forEach { settings ->
+            val f = streamFixture()
+            f.start(settings)
+            advanceUntilIdle()
+            assertTrue("$settings", f.engine.downloads.isEmpty() && f.client.downloads.isNotEmpty())
         }
     }
 }

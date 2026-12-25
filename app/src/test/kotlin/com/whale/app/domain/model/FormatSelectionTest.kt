@@ -112,6 +112,33 @@ class FormatSelectionTest {
         assertTrue(FormatSelection.suggested(VideoInfo(), audioOnly = false).isEmpty)
     }
 
+    private val hlsVideo = Format(formatId = "hls-1460", protocol = "m3u8_native", vcodec = "avc1.640028", acodec = "none", height = 1080.0)
+    private val hlsAudio = Format(formatId = "hls-audio-128000", protocol = "m3u8_native", vcodec = "none", acodec = "mp4a")
+    private val file720 = Format(formatId = "http-2176", protocol = "https", height = 720.0, tbr = 2176.0)
+    private val file1080 = Format(formatId = "http-10368", protocol = "https", height = 1080.0, tbr = 10368.0, fileSizeApprox = 148e6)
+    private val post = VideoInfo(extractorKey = "Twitter", formats = listOf(hlsAudio, hlsVideo, file720, file1080), requestedFormats = listOf(hlsVideo, hlsAudio))
+
+    @Test
+    fun `X suggests the direct file with the same height instead of HLS`() {
+        val suggested = FormatSelection.suggested(post, audioOnly = false)
+
+        assertEquals("http-10368", suggested.formatIdString)
+        assertEquals("the estimate is far too high", null, suggested.approxSizeBytes)
+        val limited = post.copy(requestedFormats = listOf(hlsVideo.copy(height = 720.0), hlsAudio))
+        assertEquals("a chosen quality is kept", "http-2176", FormatSelection.suggested(limited, audioOnly = false).formatIdString)
+    }
+
+    @Test
+    fun `HLS stays when the direct file is no equal replacement`() {
+        listOf(
+            "no direct file" to post.copy(formats = listOf(hlsAudio, hlsVideo)),
+            "only a smaller one" to post.copy(formats = listOf(hlsAudio, hlsVideo, file720)),
+            "another codec was picked" to post.copy(requestedFormats = listOf(hlsVideo.copy(vcodec = "hvc1"), hlsAudio)),
+            "another site" to post.copy(extractorKey = "Youtube"),
+        ).forEach { (why, info) -> assertEquals(why, info.requestedFormats, FormatSelection.suggested(info, audioOnly = false).selected) }
+        assertEquals("only audio wanted", "hls-audio-128000", FormatSelection.suggested(post, audioOnly = true).formatIdString)
+    }
+
     @Test
     fun `groups skip storyboards and sort by quality`() {
         val storyboard = Format(formatId = "sb0", ext = "mhtml", vcodec = "none", acodec = "none")
