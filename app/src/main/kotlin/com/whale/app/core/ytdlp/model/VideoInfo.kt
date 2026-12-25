@@ -8,63 +8,36 @@ import kotlinx.serialization.json.Json
 /** Result of an info request: either a single video or a playlist. */
 sealed interface MediaInfo
 
+/** Only the fields whale uses: an unused one could still fail the whole lookup when a site sends an unexpected type. */
 @Serializable
 data class VideoInfo(
     val id: String = "",
     val title: String = "",
     val formats: List<Format>? = emptyList(),
     val thumbnail: String? = null,
-    val description: String? = null,
     val uploader: String? = null,
     @SerialName("uploader_id") val uploaderId: String? = null,
+    val channel: String? = null,
     val subtitles: Map<String, List<SubtitleFormat>> = emptyMap(),
     @SerialName("automatic_captions") val automaticCaptions: Map<String, List<SubtitleFormat>> = emptyMap(),
     val duration: Double? = null,
-    @SerialName("view_count") val viewCount: Long? = null,
     @SerialName("webpage_url") val webpageUrl: String? = null,
-    val tags: List<String>? = emptyList(),
-    @SerialName("live_status") val liveStatus: String? = null,
-    @SerialName("comment_count") val commentCount: Int? = null,
-    val chapters: List<Chapter>? = null,
-    @SerialName("like_count") val likeCount: Int? = null,
-    val channel: String? = null,
-    @SerialName("upload_date") val uploadDate: String? = null,
-    val availability: String? = null,
     @SerialName("original_url") val originalUrl: String? = null,
-    @SerialName("webpage_url_basename") val webpageUrlBasename: String? = null,
-    @SerialName("webpage_url_domain") val webpageUrlDomain: String? = null,
     val extractor: String? = null,
     @SerialName("extractor_key") val extractorKey: String = "",
     val playlist: String? = null,
-    @SerialName("playlist_index") val playlistIndex: Int? = null,
-    @SerialName("display_id") val displayId: String? = null,
-    val fulltitle: String? = null,
-    @SerialName("duration_string") val durationString: String? = null,
-    @SerialName("release_date") val releaseDate: String? = null,
-    val format: String? = null,
     @SerialName("format_id") val formatId: String? = null,
-    val ext: String = "",
-    val protocol: String? = null,
-    @SerialName("format_note") val formatNote: String? = null,
     @SerialName("filesize_approx") val fileSizeApprox: Double? = null,
     @SerialName("filesize") val fileSize: Double? = null,
-    val tbr: Double? = null,
-    val width: Double? = null,
-    val height: Double? = null,
-    val resolution: String? = null,
-    val fps: Double? = null,
-    @SerialName("dynamic_range") val dynamicRange: String? = null,
     val vcodec: String? = null,
-    val vbr: Double? = null,
     val acodec: String? = null,
-    val abr: Double? = null,
-    val asr: Int? = null,
-    val epoch: Long? = null,
-    @SerialName("requested_downloads") val requestedDownloads: List<RequestedDownload>? = null,
+    @SerialName("requested_downloads") val requestedDownloads: List<Format>? = null,
     @SerialName("requested_formats") val requestedFormats: List<Format>? = null,
-    val filename: String? = null,
     @SerialName("_type") val type: String? = null,
 ) : MediaInfo {
+    /** [thumbnail] over https; Android blocks plain http. */
+    val thumbnailUrl: String? get() = thumbnail?.replace("http://", "https://")
+
     /** Best human-readable author name. */
     val author: String get() = uploader ?: channel ?: uploaderId.orEmpty()
 
@@ -87,23 +60,19 @@ data class VideoInfo(
 @Serializable
 data class Format(
     @SerialName("format_id") val formatId: String? = null,
-    @SerialName("format_note") val formatNote: String? = null,
     val ext: String? = null,
     val acodec: String? = null,
     val vcodec: String? = null,
-    val url: String? = null,
-    val width: Double? = null,
     val height: Double? = null,
-    val fps: Double? = null,
     @SerialName("audio_ext") val audioExt: String? = null,
     @SerialName("video_ext") val videoExt: String? = null,
     val format: String? = null,
-    val resolution: String? = null,
-    val vbr: Double? = null,
     val abr: Double? = null,
     val tbr: Double? = null,
     @SerialName("filesize") val fileSize: Double? = null,
     @SerialName("filesize_approx") val fileSizeApprox: Double? = null,
+    /** The separate streams behind an entry of [VideoInfo.requestedDownloads]. */
+    @SerialName("requested_formats") val requestedFormats: List<Format>? = null,
 ) {
     /**
      * yt-dlp marks a missing video stream with codec "none" or extension "none". It sets `audio_ext`
@@ -127,98 +96,32 @@ data class Format(
 }
 
 @Serializable
-data class Chapter(
-    val title: String? = null,
-    @SerialName("start_time") val startTime: Double? = null,
-    @SerialName("end_time") val endTime: Double? = null,
-)
-
-@Serializable
-data class RequestedDownload(
-    @SerialName("requested_formats") val requestedFormats: List<Format>? = emptyList(),
-    @SerialName("format_id") val formatId: String? = null,
-    @SerialName("format_note") val formatNote: String? = null,
-    val ext: String? = null,
-    val acodec: String? = null,
-    val vcodec: String? = null,
-    val url: String? = null,
-    val width: Double? = null,
-    val height: Double? = null,
-    val fps: Double? = null,
-    @SerialName("audio_ext") val audioExt: String? = null,
-    @SerialName("video_ext") val videoExt: String? = null,
-    val format: String? = null,
-    val resolution: String? = null,
-    val vbr: Double? = null,
-    val abr: Double? = null,
-    val tbr: Double? = null,
-    @SerialName("filesize") val fileSize: Double? = null,
-    @SerialName("filesize_approx") val fileSizeApprox: Double? = null,
-    val filename: String? = null,
-) {
-    fun toFormat(): Format = Format(
-        formatId = formatId,
-        formatNote = formatNote,
-        ext = ext,
-        acodec = acodec,
-        vcodec = vcodec,
-        url = url,
-        width = width,
-        height = height,
-        fps = fps,
-        audioExt = audioExt,
-        videoExt = videoExt,
-        format = format,
-        resolution = resolution,
-        vbr = vbr,
-        abr = abr,
-        tbr = tbr,
-        fileSize = fileSize,
-        fileSizeApprox = fileSizeApprox,
-    )
-}
-
-@Serializable
 data class PlaylistInfo(
     val uploader: String? = null,
-    val availability: String? = null,
     val channel: String? = null,
     val title: String? = null,
-    val description: String? = null,
-    @SerialName("_type") val type: String? = null,
     val entries: List<PlaylistEntry>? = emptyList(),
-    @SerialName("webpage_url") val webpageUrl: String? = null,
-    @SerialName("original_url") val originalUrl: String? = null,
-    @SerialName("extractor_key") val extractorKey: String? = null,
 ) : MediaInfo
 
 @Serializable
-data class Thumbnail(
-    val url: String,
-    val height: Double = .0,
-    val width: Double = .0,
-)
-
-@Serializable
 data class PlaylistEntry(
-    @SerialName("_type") val type: String? = null,
-    val ieKey: String? = null,
     val id: String? = null,
-    val url: String? = null,
     val title: String? = null,
-    val duration: Double? = .0,
+    val duration: Double? = null,
     val uploader: String? = null,
     val channel: String? = null,
     val thumbnails: List<Thumbnail>? = emptyList(),
-)
+) {
+    /** The largest thumbnail over https; Android blocks plain http. */
+    val thumbnailUrl: String? get() = thumbnails?.lastOrNull()?.url?.replace("http://", "https://")
+}
 
 @Serializable
-data class SubtitleFormat(
-    val ext: String,
-    val url: String,
-    val name: String? = null,
-    val protocol: String? = null,
-)
+data class Thumbnail(val url: String? = null)
+
+/** Some sites send the text itself instead of a `url`; whale only shows the [name]. */
+@Serializable
+data class SubtitleFormat(val name: String? = null)
 
 /** Shared JSON configuration for decoding yt-dlp output. */
 val YtDlpJson: Json = Json {
@@ -227,10 +130,8 @@ val YtDlpJson: Json = Json {
     coerceInputValues = true
 }
 
-/** Decodes the output of `--dump-single-json` into a video or a playlist. */
+/** Decodes the output of `--dump-single-json`. The common case, a single video with a large format list, is parsed once. */
 fun decodeMediaInfo(json: String): MediaInfo {
-    val playlist = YtDlpJson.decodeFromString<PlaylistInfo>(json)
-    return if (playlist.type == "playlist") playlist else YtDlpJson.decodeFromString<VideoInfo>(json)
+    val video = YtDlpJson.decodeFromString<VideoInfo>(json)
+    return if (video.type == "playlist") YtDlpJson.decodeFromString<PlaylistInfo>(json) else video
 }
-
-

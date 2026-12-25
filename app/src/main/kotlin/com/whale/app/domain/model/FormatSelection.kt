@@ -51,7 +51,7 @@ data class FormatSelection(val selected: List<Format> = emptyList()) {
             }
             val formats = info.requestedFormats?.takeIf { it.isNotEmpty() }
                 ?: info.requestedDownloads?.firstOrNull()?.let { download ->
-                    download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download.toFormat())
+                    download.requestedFormats?.takeIf { it.isNotEmpty() } ?: listOf(download)
                 }
                 ?: emptyList()
             return FormatSelection(formats)

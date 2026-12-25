@@ -22,12 +22,11 @@ class WebViewCookieReader @Inject constructor(
                 db.query("cookies", COLUMNS, null, null, null, null, null).use { cursor ->
                     buildList {
                         while (cursor.moveToNext()) {
-                            val hostKey = cursor.getString(0)
-                            val (domain, includeSubdomains) = normalizeHost(hostKey)
+                            val domain = cursor.getString(0)
                             add(
                                 NetscapeCookie(
                                     domain = domain,
-                                    includeSubdomains = includeSubdomains,
+                                    includeSubdomains = domain.startsWith("."),
                                     path = cursor.getString(2),
                                     secure = cursor.getLong(5) == 1L,
                                     expiry = chromiumExpiryToUnix(cursor.getLong(1)),
@@ -43,11 +42,6 @@ class WebViewCookieReader @Inject constructor(
             if (cookies.isEmpty()) throw IllegalStateException(NO_COOKIES)
             cookies
         }
-    }
-
-    fun clearAll() {
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
     }
 
     private companion object {

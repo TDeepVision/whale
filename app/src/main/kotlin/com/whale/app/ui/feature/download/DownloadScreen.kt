@@ -1,11 +1,11 @@
 package com.whale.app.ui.feature.download
 
 import android.Manifest
-import android.content.ClipData
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -84,9 +84,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.summarizeError
+import com.whale.app.ui.components.ActionDialog
+import com.whale.app.ui.components.ButtonLabel
+import com.whale.app.ui.components.copy
+import com.whale.app.ui.components.paste
 import com.whale.app.ui.util.isolateLtr
-import java.util.Locale
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun DownloadScreen(
@@ -131,45 +136,35 @@ fun DownloadScreen(
         onUrlChange = viewModel::onUrlChange,
         onPaste = {
             scope.launch {
-                val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-                if (!text.isNullOrBlank()) viewModel.onUrlChange(text.trim())
+                clipboard.paste()?.let { viewModel.onUrlChange(it.trim()) }
             }
         },
         onDownload = startDownload,
         onCancel = viewModel::cancel,
-        onCopyError = { report ->
-            scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(ClipData.newPlainText("error", report))) }
-        },
+        onCopyError = { report -> scope.launch { clipboard.copy(report) } },
         onOpenSettings = onOpenSettings,
         onOpenQueue = onOpenQueue,
         onOpenDownloads = onOpenDownloads,
     )
 
     if (state.showMeteredPrompt) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = viewModel::onMeteredDismissed,
-            title = { Text(stringResource(R.string.metered_title)) },
-            text = { Text(stringResource(R.string.metered_message)) },
-            confirmButton = { TextButton(onClick = viewModel::onMeteredConfirmed) { Text(stringResource(R.string.action_continue)) } },
-            dismissButton = { TextButton(onClick = viewModel::onMeteredDismissed) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        ActionDialog(
+            title = stringResource(R.string.metered_title),
+            onDismiss = viewModel::onMeteredDismissed,
+            confirm = R.string.action_continue,
+            onConfirm = viewModel::onMeteredConfirmed,
+        ) { Text(stringResource(R.string.metered_message)) }
     }
 
     when (val sheet = state.sheet) {
-        Sheet.None -> Unit
         Sheet.Configure -> ConfigureSheet(
             settings = state.settings,
             custom = state.appSettings.formatSelection,
-            onAudioChange = viewModel::setExtractAudio,
-            onPlaylistChange = viewModel::setDownloadPlaylist,
-            onSubtitleChange = viewModel::setDownloadSubtitle,
-            onThumbnailChange = viewModel::setCreateThumbnail,
-            onResolution = viewModel::setVideoResolution,
-            onAudioCodec = viewModel::setAudioCodec,
+            onUpdate = viewModel::updateSettings,
             onConfirm = viewModel::onConfigureConfirmed,
             onDismiss = viewModel::dismissSheet,
         )
-        is Sheet.Formats -> Unit
+        Sheet.None, is Sheet.Formats -> Unit
         is Sheet.Playlist -> PlaylistSheet(
             sheet = sheet,
             onToggle = viewModel::onPlaylistItemToggled,
@@ -282,31 +277,17 @@ private fun DownloadContent(
                     }
                 }
 
-                if (current != null) {
-                    when {
-                        current.state.isActive -> OutlinedButton(
-                            onClick = { onCancel(current.id) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                        ) {
-                            Icon(Icons.Outlined.Cancel, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                        current.state is DownloadState.Paused -> Text(
-                            text = stringResource(R.string.state_paused),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        current.state is DownloadState.Canceled -> Text(
-                            text = stringResource(R.string.state_canceled),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                when (current?.state) {
+                    DownloadState.Queued, DownloadState.FetchingInfo, is DownloadState.Running -> OutlinedButton(
+                        onClick = { onCancel(current.id) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    ) { ButtonLabel(Icons.Outlined.Cancel, R.string.action_cancel) }
+                    is DownloadState.Paused -> StateText(R.string.state_paused)
+                    DownloadState.Canceled -> StateText(R.string.state_canceled)
+                    else -> Unit
                 }
-
                 val error: Pair<Int, String>? = state.fetchError?.let { R.string.error_fetch_info to it }
-                    ?: (current?.state as? DownloadState.Failed)?.let { failureTitle(it.kind) to it.report }
+                    ?: (current?.state as? DownloadState.Failed)?.let { it.kind.titleRes to it.report }
                 // Keep the last shown error so the exit animation still has content to draw.
                 var lastError by remember { mutableStateOf<Pair<Int, String>?>(null) }
                 SideEffect { if (error != null) lastError = error }
@@ -322,6 +303,11 @@ private fun DownloadContent(
     }
 }
 
+@Composable
+private fun StateText(@StringRes text: Int) {
+    Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopIcon(icon: ImageVector, labelRes: Int, onClick: () -> Unit, badge: Int = 0) {
@@ -332,13 +318,7 @@ private fun TopIcon(icon: ImageVector, labelRes: Int, onClick: () -> Unit, badge
         state = rememberTooltipState(),
     ) {
         IconButton(onClick) {
-            if (badge > 0) {
-                BadgedBox(badge = { Badge { Text("$badge") } }) {
-                    Icon(icon, label)
-                }
-            } else {
-                Icon(icon, label)
-            }
+            BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, label) }
         }
     }
 }

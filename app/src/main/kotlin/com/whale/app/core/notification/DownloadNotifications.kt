@@ -17,8 +17,9 @@ import com.whale.app.MainActivity
 import com.whale.app.R
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
-import com.whale.app.core.download.FailureKind
 import com.whale.app.core.files.FileOpener
+import com.whale.app.ui.util.ProgressText
+import com.whale.app.ui.util.isolateLtr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,18 +31,13 @@ class DownloadNotifications @Inject constructor(
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
-    fun createChannels() {
-        val system = context.getSystemService(NotificationManager::class.java)
-        system.createNotificationChannel(
+    fun createChannels() = manager.createNotificationChannels(
+        listOf(
             NotificationChannel(CHANNEL_SERVICE, context.getString(R.string.channel_service_name), NotificationManager.IMPORTANCE_LOW),
-        )
-        system.createNotificationChannel(
             NotificationChannel(CHANNEL_PROGRESS, context.getString(R.string.channel_progress_name), NotificationManager.IMPORTANCE_LOW),
-        )
-        system.createNotificationChannel(
             NotificationChannel(CHANNEL_RESULT, context.getString(R.string.channel_result_name), NotificationManager.IMPORTANCE_DEFAULT),
-        )
-    }
+        ),
+    )
 
     /** The persistent notification shown while the foreground service runs. */
     fun serviceNotification(activeCount: Int): Notification =
@@ -74,7 +70,7 @@ class DownloadNotifications @Inject constructor(
     fun clear(taskId: String) = manager.cancel(notificationId(taskId))
 
     private fun runningNotification(task: DownloadTask, state: DownloadState.Running): Notification {
-        val builder = progressBuilder(task).setContentText(state.line.take(MAX_LINE))
+        val builder = progressBuilder(task).setContentText(ProgressText.format(state.line).take(MAX_LINE).isolateLtr())
         return if (state.percent > 0f) {
             builder.setProgress(100, state.percent.roundToInt().coerceIn(0, 100), false).build()
         } else {
@@ -104,12 +100,7 @@ class DownloadNotifications @Inject constructor(
     }
 
     private fun failedNotification(task: DownloadTask, state: DownloadState.Failed): Notification {
-        val title = when (state.kind) {
-            FailureKind.AlreadyDownloaded -> R.string.error_already_downloaded
-            FailureKind.FetchInfo -> R.string.error_fetch_info
-            FailureKind.Storage -> R.string.error_storage
-            FailureKind.Generic -> R.string.notif_failed
-        }
+        val title = state.kind.titleRes
         return NotificationCompat.Builder(context, CHANNEL_RESULT)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(task.title)

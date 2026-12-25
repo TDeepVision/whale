@@ -1,6 +1,7 @@
 package com.whale.app.ui.feature.downloads
 
 import com.whale.app.data.db.DownloadedVideoEntity
+import com.whale.app.ui.components.copy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 

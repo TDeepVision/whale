@@ -201,7 +201,7 @@ class YtDlpCommandBuilderTest {
     fun `download archive allows a new video`() {
         val result = YtDlpCommandBuilder.downloadPlan(
             video, DownloadSettings(useDownloadArchive = true), DownloadRequestOptions(), env,
-            archiveContent = "youtube other\n",
+            archiveContent = "youtube other\nyoutube abcd\nyoutube xabc\n",
         )
 
         assertEquals("/archive.txt", result.getOrThrow().args.valueOf("--download-archive"))
@@ -221,6 +221,14 @@ class YtDlpCommandBuilderTest {
         val p = plan(DownloadSettings(useCookies = true, userAgent = "UA"))
 
         assertEquals("/cookies.txt", p.args.valueOf("--cookies"))
+        assertEquals("User-Agent:UA", p.args.valueOf("--add-header"))
+    }
+
+    @Test
+    fun `the user agent does not need cookies`() {
+        val p = plan(DownloadSettings(userAgent = "UA"))
+
+        assertFalse("--cookies" in p.args)
         assertEquals("User-Agent:UA", p.args.valueOf("--add-header"))
     }
 

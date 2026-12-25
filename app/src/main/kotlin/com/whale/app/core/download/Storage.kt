@@ -20,6 +20,8 @@ interface DownloadStorage {
     /** Current content of the download archive, or null if it does not exist. */
     fun readArchive(): String?
 
+    fun writeArchive(content: String)
+
     fun writeConfigFile(taskId: String, content: String)
 
     /** Saves a lookup result so a later download can start from it. Returns the file path. */

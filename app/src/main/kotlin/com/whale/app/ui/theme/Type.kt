@@ -3,6 +3,7 @@ package com.whale.app.ui.theme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDirection
+import com.whale.app.ui.components.copy
 
 private val BaseTypography = Typography()
 

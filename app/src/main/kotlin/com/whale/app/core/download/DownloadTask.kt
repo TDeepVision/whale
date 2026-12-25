@@ -1,11 +1,18 @@
 package com.whale.app.core.download
 
+import androidx.annotation.StringRes
+import com.whale.app.R
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 
 /** Why a download failed, so the UI can show a localized title without parsing messages. */
-enum class FailureKind { Generic, FetchInfo, AlreadyDownloaded, Storage }
+enum class FailureKind(@StringRes val titleRes: Int) {
+    Generic(R.string.error_download),
+    FetchInfo(R.string.error_fetch_info),
+    AlreadyDownloaded(R.string.error_already_downloaded),
+    Storage(R.string.error_storage),
+}
 
 sealed interface DownloadState {
     data object Queued : DownloadState
@@ -21,6 +28,9 @@ sealed interface DownloadState {
     data object Canceled : DownloadState
 
     val isActive: Boolean get() = this is Queued || this is FetchingInfo || this is Running
+
+    /** Neither running nor resumable: "clear finished" removes these. */
+    val isFinished: Boolean get() = !isActive && this !is Paused
 }
 
 /** What to download. [info] may be pre-fetched (format selection page); otherwise it is fetched first. */

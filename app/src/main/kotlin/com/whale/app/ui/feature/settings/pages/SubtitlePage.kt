@@ -11,143 +11,67 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.domain.model.DownloadSettings
-import com.whale.app.domain.model.SubtitleConversion
-import com.whale.app.ui.feature.settings.SettingsPageScaffold
+import com.whale.app.ui.components.SingleChoiceDialog
+import com.whale.app.ui.components.TextInputDialog
+import com.whale.app.ui.components.copy
 import com.whale.app.ui.feature.settings.SettingsViewModel
-import com.whale.app.ui.feature.settings.components.PreferenceInfo
-import com.whale.app.ui.feature.settings.components.PreferenceItem
-import com.whale.app.ui.feature.settings.components.PreferenceSwitch
-import com.whale.app.ui.feature.settings.components.SingleChoiceDialog
-import com.whale.app.ui.feature.settings.components.TextInputDialog
+import com.whale.app.ui.feature.settings.components.SettingsPage
+import com.whale.app.ui.feature.settings.components.info
+import com.whale.app.ui.feature.settings.components.preference
+import com.whale.app.ui.feature.settings.components.switch
 
-private val subtitleConversionOptions = listOf(
-    SubtitleConversion.None to R.string.pref_not_specified,
-    SubtitleConversion.Srt to R.string.format_srt,
-    SubtitleConversion.Vtt to R.string.format_vtt,
-    SubtitleConversion.Ass to R.string.format_ass,
-    SubtitleConversion.Lrc to R.string.format_lrc,
-)
+private enum class SubtitleDialog { Language, Conversion }
 
 @Composable
 fun SubtitlePage(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
-    val subtitles = d.downloadSubtitle
+    val on = d.downloadSubtitle
+    var dialog by rememberSaveable { mutableStateOf<SubtitleDialog?>(null) }
 
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    var showConversionDialog by remember { mutableStateOf(false) }
-
-    SettingsPageScaffold(stringResource(R.string.pref_subtitle), onNavigateBack) {
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_download_subtitles),
-                isChecked = subtitles,
-                onClick = { viewModel.updateDownload { it.copy(downloadSubtitle = !it.downloadSubtitle) } },
-            )
+    SettingsPage(R.string.pref_subtitle, onNavigateBack) {
+        switch(R.string.pref_download_subtitles, null, null, on) { viewModel.updateDownload { it.copy(downloadSubtitle = !it.downloadSubtitle) } }
+        preference(R.string.pref_subtitle_language, d.subtitleLanguage, Icons.Outlined.Language, on) { dialog = SubtitleDialog.Language }
+        preference(R.string.pref_convert_subtitle, SubtitleConversionOptions.labelOf(d.convertSubtitle), Icons.Outlined.Sync, on) { dialog = SubtitleDialog.Conversion }
+        switch(R.string.pref_auto_subtitle, R.string.pref_auto_subtitle_desc, Icons.Outlined.ClosedCaption, d.autoSubtitle, on) {
+            viewModel.updateDownload { it.copy(autoSubtitle = !it.autoSubtitle) }
         }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_subtitle_language),
-                description = d.subtitleLanguage,
-                icon = Icons.Outlined.Language,
-                enabled = subtitles,
-                onClick = { showLanguageDialog = true },
-            )
+        switch(R.string.pref_auto_translated_subtitles, null, Icons.Outlined.Translate, d.autoTranslatedSubtitles, on && d.autoSubtitle) {
+            viewModel.updateDownload { it.copy(autoTranslatedSubtitles = !it.autoTranslatedSubtitles) }
         }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_convert_subtitle),
-                description = stringResource(subtitleConversionLabel(d.convertSubtitle)),
-                icon = Icons.Outlined.Sync,
-                enabled = subtitles,
-                onClick = { showConversionDialog = true },
-            )
+        switch(R.string.pref_embed_subtitles, R.string.pref_embed_subtitles_desc, Icons.Outlined.Subtitles, d.embedSubtitle, on) {
+            viewModel.updateDownload { it.copy(embedSubtitle = !it.embedSubtitle) }
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_auto_subtitle),
-                description = stringResource(R.string.pref_auto_subtitle_desc),
-                icon = Icons.Outlined.ClosedCaption,
-                enabled = subtitles,
-                isChecked = d.autoSubtitle,
-                onClick = { viewModel.updateDownload { it.copy(autoSubtitle = !it.autoSubtitle) } },
-            )
+        switch(R.string.pref_keep_subtitle_files, null, Icons.Outlined.Save, d.keepSubtitleFiles, on && d.embedSubtitle) {
+            viewModel.updateDownload { it.copy(keepSubtitleFiles = !it.keepSubtitleFiles) }
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_auto_translated_subtitles),
-                icon = Icons.Outlined.Translate,
-                enabled = subtitles && d.autoSubtitle,
-                isChecked = d.autoTranslatedSubtitles,
-                onClick = { viewModel.updateDownload { it.copy(autoTranslatedSubtitles = !it.autoTranslatedSubtitles) } },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_embed_subtitles),
-                description = stringResource(R.string.pref_embed_subtitles_desc),
-                icon = Icons.Outlined.Subtitles,
-                enabled = subtitles,
-                isChecked = d.embedSubtitle,
-                onClick = { viewModel.updateDownload { it.copy(embedSubtitle = !it.embedSubtitle) } },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_keep_subtitle_files),
-                icon = Icons.Outlined.Save,
-                enabled = subtitles && d.embedSubtitle,
-                isChecked = d.keepSubtitleFiles,
-                onClick = { viewModel.updateDownload { it.copy(keepSubtitleFiles = !it.keepSubtitleFiles) } },
-            )
-        }
-        if (d.sponsorBlock || d.embedSubtitle) {
-            item {
-                PreferenceInfo(
-                    text = listOfNotNull(
-                        stringResource(R.string.pref_subtitle_sponsorblock).takeIf { d.sponsorBlock },
-                        stringResource(R.string.pref_embed_subtitles_mkv_msg).takeIf { d.embedSubtitle },
-                    ).joinToString("\n\n"),
-                )
-            }
-        }
+        if (d.sponsorBlock) info(R.string.pref_subtitle_sponsorblock)
+        if (d.embedSubtitle) info(R.string.pref_embed_subtitles_mkv_msg)
     }
 
-    if (showLanguageDialog) {
-        TextInputDialog(
+    when (dialog) {
+        SubtitleDialog.Language -> TextInputDialog(
             title = stringResource(R.string.pref_subtitle_language),
             icon = Icons.Outlined.Language,
             initial = d.subtitleLanguage,
-            label = stringResource(R.string.pref_subtitle_language),
+            onDismiss = { dialog = null },
             placeholder = DownloadSettings.DEFAULT_SUBTITLE_LANGUAGE,
             monospace = true,
-            onConfirm = { value -> viewModel.updateDownload { it.copy(subtitleLanguage = value) } },
-            onDismiss = { showLanguageDialog = false },
-        )
-    }
-    if (showConversionDialog) {
-        SingleChoiceDialog(
-            title = stringResource(R.string.pref_convert_subtitle),
-            icon = Icons.Outlined.Sync,
+        ) { value -> viewModel.updateDownload { it.copy(subtitleLanguage = value) } }
+        SubtitleDialog.Conversion -> SingleChoiceDialog(
+            title = R.string.pref_convert_subtitle,
             current = d.convertSubtitle,
-            options = subtitleConversionOptions.map { (value, label) -> value to stringResource(label) },
-            onSelect = { value -> viewModel.updateDownload { it.copy(convertSubtitle = value) } },
-            onDismiss = { showConversionDialog = false },
-        )
+            options = SubtitleConversionOptions,
+            onDismiss = { dialog = null },
+            icon = Icons.Outlined.Sync,
+        ) { value -> viewModel.updateDownload { it.copy(convertSubtitle = value) } }
+        null -> Unit
     }
-}
-
-private fun subtitleConversionLabel(conversion: SubtitleConversion): Int = when (conversion) {
-    SubtitleConversion.None -> R.string.pref_not_specified
-    SubtitleConversion.Ass -> R.string.format_ass
-    SubtitleConversion.Lrc -> R.string.format_lrc
-    SubtitleConversion.Srt -> R.string.format_srt
-    SubtitleConversion.Vtt -> R.string.format_vtt
 }

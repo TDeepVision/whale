@@ -4,6 +4,7 @@ import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.domain.model.AppSettings
 import com.whale.app.domain.model.DownloadSettings
+import com.whale.app.domain.model.VideoClip
 import com.whale.app.domain.model.FormatSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,5 +52,18 @@ class FormatsRequestTest {
 
         assertTrue(r.settings.extractAudio)
         assertEquals(4.0, r.info!!.approxSizeBytes!!, 0.0)
+    }
+
+    @Test
+    fun `an empty clip downloads the whole video`() {
+        fun clips(start: Int, end: Int) = formatsRequest(
+            url = "https://e.com/v",
+            settings = DownloadSettings(),
+            app = AppSettings(videoClip = true),
+            sheet = Sheet.Formats(info, "/i.json", FormatSelection(), clip = VideoClip(start, end)),
+        ).options.videoClips
+
+        assertTrue(clips(5, 5).isEmpty())
+        assertEquals(listOf(VideoClip(5, 9)), clips(5, 9))
     }
 }

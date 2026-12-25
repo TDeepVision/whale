@@ -126,9 +126,7 @@ object YtDlpCommandBuilder {
         val url = options.playlistUrl.ifEmpty { info.sourceUrl }
             ?: return Result.failure(IllegalArgumentException("No URL available for ${info.id}"))
 
-        if (settings.useDownloadArchive && archiveContent != null &&
-            archiveContent.contains("${info.extractor} ${info.id}")
-        ) {
+        if (settings.useDownloadArchive && archiveContent != null && isArchived(info, archiveContent)) {
             return Result.failure(AlreadyDownloadedException(info.id))
         }
 
@@ -142,10 +140,8 @@ object YtDlpCommandBuilder {
             addCommon(env)
             opt("--no-mtime")
             opt("--progress-template", "download:" + ProgressSmoother.TEMPLATE)
-            if (settings.useCookies) addCookies(settings, env)
+            addNetworkOptions(settings, env)
             if (settings.restrictFilenames) opt("--restrict-filenames")
-            if (settings.useProxy) opt("--proxy", settings.proxyUrl)
-            if (settings.forceIpv4) opt("-4")
             if (settings.debug) opt("-v")
             if (settings.useDownloadArchive) opt("--download-archive", env.archiveFile)
             if (settings.rateLimit && settings.maxDownloadRateKbps.isNumberInRange(1, MAX_RATE_KBPS_LIMIT)) {
@@ -214,6 +210,12 @@ object YtDlpCommandBuilder {
                 configFileContent = configContent,
             ),
         )
+    }
+
+    /** yt-dlp writes one "extractor id" line per video, with the extractor key in lower case. */
+    private fun isArchived(info: VideoInfo, archiveContent: String): Boolean {
+        val lines = setOf("${info.extractor} ${info.id}", "${info.extractorKey.lowercase()} ${info.id}")
+        return archiveContent.lineSequence().any { it.trim() in lines }
     }
 
     // ---- video / audio specific options -------------------------------------------------------
@@ -310,11 +312,7 @@ object YtDlpCommandBuilder {
     private fun ArgsBuilder.addNetworkOptions(settings: DownloadSettings, env: DownloadEnvironment) {
         if (settings.useProxy) opt("--proxy", settings.proxyUrl)
         if (settings.forceIpv4) opt("-4")
-        if (settings.useCookies) addCookies(settings, env)
-    }
-
-    private fun ArgsBuilder.addCookies(settings: DownloadSettings, env: DownloadEnvironment) {
-        opt("--cookies", env.cookiesFile)
+        if (settings.useCookies) opt("--cookies", env.cookiesFile)
         if (settings.userAgent.isNotEmpty()) opt("--add-header", "User-Agent:${settings.userAgent}")
     }
 

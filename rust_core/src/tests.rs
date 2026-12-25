@@ -33,6 +33,15 @@ struct Conf {
     piece_delay_ms: u64,
     /// Delay per piece for the first ranged request only: one slow connection among fast ones.
     slow_first_ms: AtomicU64,
+    /// Answers 429 to a ranged request while this many others are being served (0 = no limit).
+    max_active: u64,
+    active: AtomicU64,
+    /// Answers 429 to every ranged request until then.
+    refuse_until: Option<Instant>,
+    /// Seconds in the `Retry-After` header of a 429.
+    retry_after: u64,
+    /// How many requests got a 429.
+    refused: AtomicU64,
 }
 
 impl Default for Conf {
@@ -47,6 +56,11 @@ impl Default for Conf {
             stall: AtomicBool::new(false),
             piece_delay_ms: 0,
             slow_first_ms: AtomicU64::new(0),
+            max_active: 0,
+            active: AtomicU64::new(0),
+            refuse_until: None,
+            retry_after: 0,
+            refused: AtomicU64::new(0),
         }
     }
 }
@@ -108,6 +122,19 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         Some((a, b)) if use_range => ("206 Partial Content", a, b),
         _ => ("200 OK", 0, len - 1),
     };
+    let is_probe = start == 0 && end == 0;
+    let _active = std::mem::DropGuard::new(conf.clone(), |c| {
+        c.active.fetch_sub(1, Ordering::SeqCst);
+    });
+    let others = conf.active.fetch_add(1, Ordering::SeqCst);
+    let blocked = conf.refuse_until.is_some_and(|until| Instant::now() < until);
+    if !is_probe && (blocked || (conf.max_active > 0 && others >= conf.max_active)) {
+        conf.refused.fetch_add(1, Ordering::SeqCst);
+        let after = conf.retry_after;
+        let resp = format!("HTTP/1.1 429 Too Many Requests\r\nRetry-After: {after}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = sock.write_all(resp.as_bytes()).await;
+        return;
+    }
     let mut resp = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {}\r\nETag: {etag}\r\nConnection: close\r\n",
         conf.content_type
@@ -126,7 +153,6 @@ async fn serve(mut sock: TcpStream, body: Arc<Vec<u8>>, conf: Arc<Conf>, served:
         tokio::time::sleep(Duration::from_secs(3600)).await;
         return;
     }
-    let is_probe = start == 0 && end == 0;
     let delay = if is_probe { 0 } else { conf.piece_delay_ms + conf.slow_first_ms.swap(0, Ordering::SeqCst) };
     let (mut pos, end) = (start as usize, end as usize + 1);
     while pos < end {
@@ -273,6 +299,29 @@ async fn dropped_connection_is_retried_from_its_offset() {
     assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
     assert_file(&dir, &data);
     assert_eq!(server.conf.drop_once_after.load(Ordering::SeqCst), 0, "the drop really happened");
+}
+
+/// Some servers allow only a few connections per client and answer 429 to the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_limit_slows_the_download_but_does_not_fail_it() {
+    let dir = temp_dir("limit");
+    let data = body(24 * 1024 * 1024 + 5);
+    // Each 1.5 MiB chunk takes over a second, so the refused connections run out of retries long before the end.
+    let server = Server::start(data.clone(), Conf { max_active: 2, piece_delay_ms: 1, ..Conf::default() }).await;
+    let outcome = download(&engine(&dir), &server, &dir, 16, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_file(&dir, &data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_connection_waits_as_long_as_the_server_asks() {
+    let dir = temp_dir("refused");
+    let data = body(3 * 1024 * 1024);
+    let server = Server::start(data.clone(), Conf { refuse_until: Some(Instant::now() + Duration::from_millis(2500)), retry_after: 3, ..Conf::default() }).await;
+    let outcome = download(&engine(&dir), &server, &dir, 4, Arc::default()).await.unwrap();
+    assert!(matches!(outcome, DownloadOutcome::Completed { .. }));
+    assert_eq!(server.conf.refused.load(Ordering::SeqCst), 4, "nobody asks again before the time is up");
+    assert_file(&dir, &data);
 }
 
 #[tokio::test(flavor = "multi_thread")]

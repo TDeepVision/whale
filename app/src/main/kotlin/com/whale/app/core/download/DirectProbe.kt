@@ -8,7 +8,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -18,8 +17,8 @@ import javax.inject.Singleton
 data class DirectInfo(val fileName: String, val totalBytes: Long?)
 
 /**
- * Asks the Rust engine whether a link is a plain file. Any failure, timeout or proxy setting means
- * "not direct", so yt-dlp is never blocked.
+ * Asks the Rust engine whether a link is a plain file. Any failure or timeout, or a setting the engine does not
+ * support, means "not direct", so yt-dlp is never blocked.
  */
 @Singleton
 class DirectProbe @Inject constructor(
@@ -36,7 +35,8 @@ class DirectProbe @Inject constructor(
 
     /** Name and size when the link is a plain file; `null` when it is a page, failed, slowed down or proxied. */
     suspend fun probe(url: String, settings: DownloadSettings, timeoutMillis: Long = TIMEOUT_MILLIS): DirectInfo? {
-        if (settings.useProxy) return null // the Rust engine has no proxy support; yt-dlp handles the link
+        // The Rust engine has no proxy support and no speed limit; yt-dlp handles the link then.
+        if (settings.useProxy || settings.rateLimit) return null
         val deferred = synchronized(entries) {
             val key = url.trim()
             entries[key]?.takeIf { isUsable(it) } ?: start(key).also { entries[key] = it }
@@ -62,6 +62,3 @@ class DirectProbe @Inject constructor(
         private const val MAX_ENTRIES = 16
     }
 }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-private fun <T> Deferred<T>.getCompletedOrNull(): T? = if (isCompleted && !isCancelled) getCompleted() else null

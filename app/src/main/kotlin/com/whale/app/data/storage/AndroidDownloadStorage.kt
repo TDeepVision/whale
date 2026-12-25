@@ -17,15 +17,16 @@ class AndroidDownloadStorage @Inject constructor(
     private val externalFiles: File get() = context.getExternalFilesDir(null) ?: context.filesDir
     private val stagingRoot: File get() = File(externalFiles, "staging").ensureDir()
     private val directRoot: File get() = File(externalFiles, "rust_dl")
-    private fun taskTempDir(taskId: String): File = File(File(externalFiles, "tmp"), taskId).ensureDir()
+    private val tempRoot: File get() = File(externalFiles, "tmp")
     private val infoDir: File get() = File(context.cacheDir, "info-json").ensureDir()
+    private val cacheRoot: File get() = File(context.cacheDir, "ytdlp")
     private val cookiesFile: File get() = File(context.filesDir, "cookies.txt")
     private val archiveFile: File get() = File(context.filesDir, "download_archive.txt")
 
     override fun environment(taskId: String, av1HardwareDecoding: Boolean) = DownloadEnvironment(
         stagingDir = stagingDir(taskId).absolutePath,
-        tempDir = taskTempDir(taskId).absolutePath,
-        cacheDir = File(context.cacheDir, "ytdlp").ensureDir().absolutePath,
+        tempDir = File(tempRoot, taskId).ensureDir().absolutePath,
+        cacheDir = cacheRoot.ensureDir().absolutePath,
         cookiesFile = cookiesFile.absolutePath,
         archiveFile = archiveFile.absolutePath,
         configFile = configFile(taskId).absolutePath,
@@ -33,6 +34,8 @@ class AndroidDownloadStorage @Inject constructor(
     )
 
     override fun readArchive(): String? = archiveFile.takeIf { it.isFile }?.readText()
+
+    override fun writeArchive(content: String) = archiveFile.writeText(content)
 
     override fun writeConfigFile(taskId: String, content: String) {
         configFile(taskId).writeText(content)
@@ -67,24 +70,24 @@ class AndroidDownloadStorage @Inject constructor(
 
     override fun cleanupAll() {
         stagingRoot.deleteRecursively()
-        File(externalFiles, "tmp").deleteRecursively()
-        File(context.cacheDir, "info-json").deleteRecursively()
+        tempRoot.deleteRecursively()
+        infoDir.deleteRecursively()
         context.cacheDir.listFiles { f -> f.name.startsWith("config_") }?.forEach { it.delete() }
     }
 
     override fun cleanup(taskId: String) {
         File(stagingRoot, taskId).deleteRecursively()
-        taskTempDir(taskId).deleteRecursively()
+        File(tempRoot, taskId).deleteRecursively()
         configFile(taskId).delete()
     }
 
     override fun clearTempFiles(activeTaskIds: Set<String>): Int = deleteExcept(
         listOf(
-            File(externalFiles, "staging"),
-            File(externalFiles, "tmp"),
+            stagingRoot,
+            tempRoot,
             directRoot,
-            File(context.cacheDir, "info-json"),
-            File(context.cacheDir, "ytdlp"),
+            infoDir,
+            cacheRoot,
         ),
         activeTaskIds,
     )
@@ -114,10 +117,3 @@ internal fun deleteExcept(roots: List<File>, keep: Set<String>): Int {
     }
     return deleted
 }
-
-
-
-
-
-
-

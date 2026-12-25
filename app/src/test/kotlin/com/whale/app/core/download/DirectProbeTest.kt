@@ -73,4 +73,13 @@ class DirectProbeTest {
         assertNull(probe.probe(url, DownloadSettings(useProxy = true)))
         assertEquals(0, engine.probeCount)
     }
+
+    @Test
+    fun `a speed limit skips the engine, which has none`() = runTest {
+        val engine = FakeEngine().apply { probeResult = Result.success(direct()) }
+        val probe = DirectProbe(dagger.Lazy { engine }, this, StandardTestDispatcher(testScheduler))
+
+        assertNull(probe.probe(url, settings.copy(rateLimit = true)))
+        assertEquals(0, engine.probeCount)
+    }
 }

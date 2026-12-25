@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.whale.app.R
-import com.whale.app.data.db.CookieProfileEntity
 import kotlinx.coroutines.launch
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -57,7 +56,6 @@ fun CookieWebViewPage(
     }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -79,17 +77,12 @@ fun CookieWebViewPage(
                         onClick = {
                             exporting = true
                             scope.launch {
-                                viewModel.exportFromWebView()
-                                    .onSuccess { text ->
-                                        viewModel.addOrUpdateProfile(
-                                            CookieProfileEntity(url = url, content = text),
-                                        )
-                                        onNavigateBack()
-                                    }
-                                    .onFailure {
-                                        exporting = false
-                                        snackbarHostState.showSnackbar(exportFailed)
-                                    }
+                                if (viewModel.saveFromWebView(url)) {
+                                    onNavigateBack()
+                                } else {
+                                    exporting = false
+                                    snackbarHostState.showSnackbar(exportFailed)
+                                }
                             }
                         },
                     ) { Text(stringResource(R.string.pref_done)) }

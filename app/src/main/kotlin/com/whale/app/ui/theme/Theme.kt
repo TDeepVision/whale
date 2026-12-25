@@ -16,9 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.whale.app.domain.model.AppSettings
-import com.whale.app.ui.theme.monet.LocalTonalPalettes
+import com.whale.app.ui.components.copy
 import com.whale.app.ui.theme.monet.TonalPalettes.Companion.toTonalPalettes
-import com.whale.app.ui.theme.monet.dynamicColorScheme
+import com.whale.app.ui.theme.monet.colorScheme
 
 @Composable
 fun WhaleTheme(
@@ -37,36 +37,23 @@ fun WhaleTheme(
     }
     val context = LocalContext.current
     val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val tonalPalettes = remember(useDynamic, seedColor, paletteStyleIndex, context) {
-        if (useDynamic) {
-            dynamicDarkColorScheme(context).toTonalPalettes()
-        } else {
-            Color(seedColor).toTonalPalettes(paletteStyleAt(paletteStyleIndex))
-        }
+    val palettes = remember(useDynamic, seedColor, paletteStyleIndex, context) {
+        if (useDynamic) dynamicDarkColorScheme(context).toTonalPalettes() else Color(seedColor).toTonalPalettes(paletteStyleAt(paletteStyleIndex))
     }
-    CompositionLocalProvider(
-        LocalLayoutDirection provides direction,
-        LocalTonalPalettes provides tonalPalettes,
-        LocalSeedColor provides seedColor,
-        LocalPaletteStyleIndex provides paletteStyleIndex,
-        LocalDynamicColorSwitch provides useDynamic,
-        LocalDarkTheme provides darkTheme,
-        LocalHighContrast provides highContrast,
-    ) {
-        val base = dynamicColorScheme(!darkTheme)
-        val scheme: ColorScheme = if (highContrast && darkTheme) {
-            base.copy(
-                background = Color.Black,
-                surface = Color.Black,
-                surfaceContainerLowest = Color.Black,
-                surfaceContainerLow = Color.Black,
-                surfaceContainer = Color.Black,
-                surfaceContainerHigh = Color.Black,
-                surfaceContainerHighest = Color.Black,
-            )
-        } else {
-            base
-        }
+    val scheme = remember(palettes, darkTheme, highContrast) {
+        colorScheme(palettes, darkTheme).let { if (highContrast && darkTheme) it.onBlack() else it }
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides direction, LocalDarkTheme provides darkTheme) {
         MaterialTheme(colorScheme = scheme, typography = WhaleTypography, content = content)
     }
 }
+
+private fun ColorScheme.onBlack() = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color.Black,
+    surfaceContainer = Color.Black,
+    surfaceContainerHigh = Color.Black,
+    surfaceContainerHighest = Color.Black,
+)

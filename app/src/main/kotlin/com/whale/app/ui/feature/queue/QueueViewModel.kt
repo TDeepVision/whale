@@ -19,11 +19,11 @@ class QueueViewModel @Inject constructor(
 ) : ViewModel() {
     val tasks: StateFlow<List<DownloadTask>> = manager.tasks
         .map { list -> list.sortedByDescending { it.createdAtMillis } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), manager.tasks.value.sortedByDescending { it.createdAtMillis })
 
     val showThumbnail: StateFlow<Boolean> = repository.appSettings
         .map { !it.disablePreview }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), !repository.latest.app.disablePreview)
 
     fun cancel(taskId: String) = manager.cancel(taskId)
     fun pause(taskId: String) = manager.pause(taskId)

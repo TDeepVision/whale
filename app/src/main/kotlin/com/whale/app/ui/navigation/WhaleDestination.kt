@@ -36,9 +36,6 @@ data object DarkThemeRoute
 data object LanguagesRoute
 
 @Serializable
-data object CommandTemplatesRoute
-
-@Serializable
 data class TemplateEditRoute(val id: Long)
 
 @Serializable

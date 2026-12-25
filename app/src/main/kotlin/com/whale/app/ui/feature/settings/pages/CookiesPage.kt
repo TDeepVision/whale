@@ -3,242 +3,189 @@ package com.whale.app.ui.feature.settings.pages
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FileOpen
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.GeneratingTokens
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.data.db.CookieProfileEntity
+import com.whale.app.ui.components.ActionDialog
+import com.whale.app.ui.components.ButtonLabel
+import com.whale.app.ui.components.CollapsingPage
+import com.whale.app.ui.components.MenuItem
+import com.whale.app.ui.components.OverflowMenu
+import com.whale.app.ui.components.copy
+import com.whale.app.ui.components.monospaceStyle
 import com.whale.app.ui.feature.settings.components.PreferenceInfo
 import com.whale.app.ui.feature.settings.components.PreferenceItem
-import com.whale.app.ui.feature.settings.components.PreferenceSwitchVariant
-import kotlinx.coroutines.Dispatchers
+import com.whale.app.ui.feature.settings.components.switch
+import com.whale.app.ui.util.SnackbarMessages
+import com.whale.app.ui.util.isolateLtr
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CookiesPage(
-    onNavigateBack: () -> Unit,
-    onOpenWebView: (String) -> Unit,
-    viewModel: CookiesViewModel = hiltViewModel(),
-) {
+fun CookiesPage(onNavigateBack: () -> Unit, onOpenWebView: (String) -> Unit, viewModel: CookiesViewModel = hiltViewModel()) {
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val useCookies by viewModel.useCookies.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
-    val (cookieCount, siteCount) = stats
-    val context = LocalContext.current
-    val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scrollBehavior =
-        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState(), canScroll = { true })
+    val snackbar = remember { SnackbarHostState() }
+    var showHelp by remember { mutableStateOf(false) }
+    var showClear by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CookieProfileEntity?>(null) }
+    var deleting by remember { mutableStateOf<CookieProfileEntity?>(null) }
+    val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let(viewModel::export) }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::import) }
+    SnackbarMessages(viewModel.messages, snackbar)
 
-    var showHelpDialog by remember { mutableStateOf(false) }
-    var showClearDialog by remember { mutableStateOf(false) }
-    var editingProfile by remember { mutableStateOf<CookieProfileEntity?>(null) }
-    var deletingProfile by remember { mutableStateOf<CookieProfileEntity?>(null) }
-
-    val exportLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            if (uri != null) {
-                scope.launch {
-                    val failure = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val text =
-                                File(context.filesDir, "cookies.txt").takeIf { it.isFile }?.readText().orEmpty()
-                            val output = context.contentResolver.openOutputStream(uri)
-                                ?: error("Could not open the export file")
-                            output.use { it.write(text.toByteArray()) }
-                        }
-                    }
-                    if (failure.isFailure) {
-                        snackbarHostState.showSnackbar(resources.getString(R.string.pref_cookie_export_failed))
-                    }
+    CollapsingPage(
+        title = stringResource(R.string.pref_cookies),
+        onNavigateBack = onNavigateBack,
+        snackbar = snackbar,
+        actions = {
+            IconButton(onClick = { showHelp = true }) {
+                Icon(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.pref_how_does_it_work))
+            }
+            OverflowMenu { close ->
+                MenuItem(R.string.pref_export_to_file, Icons.Outlined.FileCopy, enabled = stats.cookies > 0) {
+                    close()
+                    exportFile.launch("cookies.txt")
+                }
+                MenuItem(R.string.pref_import_from_file, Icons.Outlined.FileOpen) {
+                    close()
+                    importFile.launch(arrayOf("text/plain", "text/*", "application/octet-stream"))
+                }
+                MenuItem(R.string.pref_clear_all_cookies, Icons.Outlined.DeleteForever) {
+                    close()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showClear = true
                 }
             }
-        }
-
-    val importLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) viewModel.importUri(uri)
-        }
-
-    LaunchedEffect(viewModel) {
-        viewModel.message.collect { snackbarHostState.showSnackbar(it) }
-    }
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            LargeTopAppBar(
-                title = { Text(stringResource(R.string.pref_cookies)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showHelpDialog = true }) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.HelpOutline,
-                            stringResource(R.string.pref_how_does_it_work),
-                        )
-                    }
-                    var menuExpanded by remember { mutableStateOf(false) }
-                    Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.pref_show_more_actions))
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Outlined.FileCopy, null) },
-                                text = { Text(stringResource(R.string.pref_export_to_file)) },
-                                enabled = cookieCount > 0,
-                                onClick = {
-                                    menuExpanded = false
-                                    exportLauncher.launch("cookies.txt")
-                                },
-                            )
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Outlined.FileOpen, null) },
-                                text = { Text(stringResource(R.string.pref_import_from_file)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    importLauncher.launch(
-                                        arrayOf("text/plain", "text/*", "application/octet-stream"),
-                                    )
-                                },
-                            )
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Outlined.DeleteForever, null) },
-                                text = { Text(stringResource(R.string.pref_clear_all_cookies)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showClearDialog = true
-                                },
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
         },
     ) { padding ->
         LazyColumn(contentPadding = padding) {
-            item {
-                PreferenceSwitchVariant(
-                    title = stringResource(R.string.pref_use_cookies),
-                    enabled = useCookies || cookieCount > 0,
-                    isChecked = useCookies,
-                    onClick = { if (useCookies || cookieCount > 0) viewModel.setUseCookies(!useCookies) },
-                )
-            }
-            items(profiles, key = { it.id }) { profile ->
+            switch(R.string.pref_use_cookies, null, null, useCookies, enabled = useCookies || stats.cookies > 0) { viewModel.setUseCookies(!useCookies) }
+            items(profiles, key = { "profile-${it.id}" }, contentType = { "item" }) { profile ->
                 PreferenceItem(
                     title = profile.url,
                     onClickLabel = stringResource(R.string.pref_edit),
                     onLongClickLabel = stringResource(R.string.pref_remove),
-                    onClick = { editingProfile = profile },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        deletingProfile = profile
+                        deleting = profile
                     },
+                    onClick = { editing = profile },
                 )
             }
             item {
-                PreferenceItem(
-                    title = stringResource(R.string.pref_generate_new_cookies),
-                    icon = Icons.Outlined.Add,
-                    onClick = { editingProfile = CookieProfileEntity(url = "https://", content = "") },
-                )
-            }
-            if (cookieCount > 0) {
-                item {
-                    PreferenceInfo(
-                        text = stringResource(R.string.pref_cookies_in_database, cookieCount, siteCount),
-                    )
+                PreferenceItem(stringResource(R.string.pref_generate_new_cookies), icon = Icons.Outlined.Add) {
+                    editing = CookieProfileEntity(url = "https://", content = "")
                 }
+            }
+            if (stats.cookies > 0) {
+                item { PreferenceInfo(stringResource(R.string.pref_cookies_in_database, stats.cookies, stats.sites)) }
             }
         }
     }
 
-    editingProfile?.let { profile ->
-        CookieGeneratorDialog(
-            profile = profile,
-            onDismiss = { editingProfile = null },
-            onConfirm = { updated ->
-                editingProfile = null
-                scope.launch { viewModel.addOrUpdateProfile(updated) }
-            },
-            onGenerate = { url ->
-                editingProfile = null
-                onOpenWebView(url)
-            },
-        )
+    editing?.let { profile ->
+        ProfileDialog(profile, onDismiss = { editing = null }, onSave = { viewModel.save(profile.copy(url = it)) }, onGenerate = onOpenWebView)
     }
-    deletingProfile?.let { profile ->
-        DeleteCookieDialog(
-            url = profile.url,
-            onDismiss = { deletingProfile = null },
-            onConfirm = {
-                deletingProfile = null
-                viewModel.deleteProfile(profile)
-            },
-        )
+    deleting?.let { profile ->
+        ActionDialog(
+            title = stringResource(R.string.pref_remove),
+            onDismiss = { deleting = null },
+            icon = Icons.Outlined.Delete,
+            confirm = R.string.pref_remove,
+            onConfirm = { viewModel.delete(profile) },
+        ) { Text(stringResource(R.string.pref_remove_cookie_profile_desc, profile.url.isolateLtr())) }
     }
-    if (showClearDialog) {
-        ClearCookiesDialog(
-            onDismiss = { showClearDialog = false },
-            onConfirm = {
-                showClearDialog = false
-                viewModel.clearAll()
-            },
-        )
+    if (showClear) {
+        ActionDialog(
+            title = stringResource(R.string.pref_clear_all_cookies),
+            onDismiss = { showClear = false },
+            icon = Icons.Outlined.DeleteForever,
+            confirm = R.string.pref_clear_all_cookies,
+            onConfirm = viewModel::clearAll,
+        ) { Text(stringResource(R.string.pref_clear_all_cookies_desc)) }
     }
-    if (showHelpDialog) {
-        CookiesHelpDialog(onDismiss = { showHelpDialog = false })
+    if (showHelp) {
+        ActionDialog(
+            title = stringResource(R.string.pref_how_does_it_work),
+            onDismiss = { showHelp = false },
+            icon = Icons.AutoMirrored.Outlined.HelpOutline,
+            confirm = R.string.pref_done,
+            cancellable = false,
+        ) { Text(stringResource(R.string.pref_cookies_usage_msg)) }
+    }
+}
+
+/** Edits the site of a profile, or signs in on it in the in-app browser to get new cookies. */
+@Composable
+private fun ProfileDialog(profile: CookieProfileEntity, onDismiss: () -> Unit, onSave: (url: String) -> Unit, onGenerate: (url: String) -> Unit) {
+    var url by remember { mutableStateOf(profile.url) }
+    ActionDialog(
+        title = stringResource(R.string.pref_cookies),
+        onDismiss = onDismiss,
+        icon = Icons.Outlined.Cookie,
+        confirm = R.string.action_save,
+        canConfirm = url.isNotBlank(),
+        onConfirm = { onSave(url.trim()) },
+    ) {
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            label = { Text(stringResource(R.string.pref_url)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        )
+        if (profile.content.isNotEmpty()) {
+            OutlinedTextField(
+                value = profile.content,
+                onValueChange = {},
+                modifier = Modifier.fillMaxWidth(),
+                readOnly = true,
+                textStyle = monospaceStyle(),
+                maxLines = 6,
+            )
+        }
+        TextButton(
+            enabled = url.isNotBlank(),
+            onClick = {
+                onDismiss()
+                onGenerate(url.trim())
+            },
+        ) { ButtonLabel(Icons.Outlined.GeneratingTokens, R.string.pref_generate_new_cookies) }
     }
 }

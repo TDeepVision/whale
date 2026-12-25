@@ -64,6 +64,12 @@ class NetscapeCookiesTest {
     }
 
     @Test
+    fun `a byte order mark is ignored`() {
+        assertEquals(listOf(cookie()), parseNetscape("\uFEFF" + listOf(cookie()).toNetscapeFile()).getOrThrow())
+        assertTrue(parseNetscape("\uFEFFx.com\tTRUE\t/\tTRUE\t0\tn\tv").isSuccess)
+    }
+
+    @Test
     fun `empty input has no cookies`() {
         assertEquals("No cookies found", parseNetscape("").exceptionOrNull()?.message)
         assertEquals("No cookies found", parseNetscape("# comment\n\n").exceptionOrNull()?.message)

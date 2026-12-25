@@ -1,7 +1,6 @@
 package com.whale.app.domain.model
 
 import com.whale.app.core.ytdlp.model.Format
-import com.whale.app.core.ytdlp.model.RequestedDownload
 import com.whale.app.core.ytdlp.model.VideoInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,7 +106,7 @@ class FormatSelectionTest {
         val merged = VideoInfo(requestedFormats = listOf(videoOnly, audio1))
         assertEquals("137+140", FormatSelection.suggested(merged, audioOnly = false).formatIdString)
 
-        val single = VideoInfo(requestedDownloads = listOf(RequestedDownload(formatId = "22", vcodec = "avc1", acodec = "mp4a")))
+        val single = VideoInfo(requestedDownloads = listOf(Format(formatId = "22", vcodec = "avc1", acodec = "mp4a")))
         assertEquals("22", FormatSelection.suggested(single, audioOnly = false).formatIdString)
 
         assertTrue(FormatSelection.suggested(VideoInfo(), audioOnly = false).isEmpty)

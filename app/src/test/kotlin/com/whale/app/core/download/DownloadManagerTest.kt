@@ -32,11 +32,15 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DownloadManagerTest {
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private val video = VideoInfo(
         id = "v1", title = "Hello", uploader = "Alice", webpageUrl = "https://e.com/v",
@@ -54,9 +58,11 @@ class DownloadManagerTest {
         override suspend fun initialize() = Result.success(Unit)
         var fetchCount = 0
         var mediaFetchCount = 0
+        var beforeMediaResult: suspend () -> Unit = {}
 
         override suspend fun fetchMediaJson(url: String, settings: DownloadSettings, env: DownloadEnvironment): Result<String> {
             mediaFetchCount++
+            beforeMediaResult()
             return infoResult.map { videoJson(it) }
         }
 
@@ -100,9 +106,11 @@ class DownloadManagerTest {
             configFile = "/cfg", av1HardwareDecoding = av1HardwareDecoding,
         )
         override fun readArchive() = archive
+        override fun writeArchive(content: String) { archive = content }
         override fun writeConfigFile(taskId: String, content: String) = Unit
         override fun stagingDir(taskId: String) = File("/stage/$taskId")
-        override fun directDir(taskId: String) = File("/direct/$taskId")
+        var directRoot = File("/direct")
+        override fun directDir(taskId: String) = File(directRoot, taskId)
         override fun deleteDirectDir(taskId: String) { deletedDirect += taskId }
         override fun directDirIds() = directIds
         override fun usableBytes(dir: File) = usable
@@ -119,22 +127,20 @@ class DownloadManagerTest {
         var result: Result<List<ExportedFile>> =
             Result.success(listOf(ExportedFile("Hello.mp4", "content://media/1", "video/mp4", true)))
         val dirs = mutableListOf<File>()
+        var beforeResult: suspend () -> Unit = {}
         override suspend fun export(stagingDir: File, isAudio: Boolean, settings: DownloadSettings): Result<List<ExportedFile>> {
             dirs += stagingDir
+            beforeResult()
             return result
         }
     }
 
     private class FakeHistory : DownloadHistoryDao {
         val rows = mutableListOf<DownloadedVideoEntity>()
-        override suspend fun insert(item: DownloadedVideoEntity): Long { rows += item; return rows.size.toLong() }
         override suspend fun insertAll(items: List<DownloadedVideoEntity>) { rows += items }
         override fun observeAll(): Flow<List<DownloadedVideoEntity>> = emptyFlow()
         override suspend fun getAll() = rows.toList()
-        override suspend fun getByPath(path: String) = rows.firstOrNull { it.filePath == path }
-        override suspend fun deleteById(id: Long) = Unit
         override suspend fun deleteByIds(ids: List<Long>) = Unit
-        override suspend fun deleteByPath(path: String) = Unit
     }
 
     private class Fixture(scope: TestScope) {
@@ -434,6 +440,68 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun `late progress does not revive an interrupted task`() = runTest {
+        lateinit var report: (Float, String) -> Unit
+        val f = Fixture(this).apply { client.downloadBlock = { _, progress -> report = progress; awaitCancellation() } }
+
+        val id = f.manager.enqueue(request(info = video))
+        runCurrent()
+        f.manager.interruptAll("time limit")
+        report(50f, "50%")
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Failed)
+    }
+
+    @Test
+    fun `cancel during the export still lists the saved file`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val f = Fixture(this).apply { exporter.beforeResult = { gate.await() } }
+
+        val id = f.manager.enqueue(request(info = video))
+        runCurrent()
+        f.manager.cancel(id)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(1, f.history.rows.size)
+    }
+
+    @Test
+    fun `a saved lookup that is gone falls back to the link`() = runTest {
+        val f = Fixture(this)
+
+        val id = f.manager.enqueue(request(info = video).copy(infoJsonPath = "/info/gone.json"))
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(null, f.client.downloads.single().infoJsonPath)
+    }
+
+    @Test
+    fun `editing the link does not stop a lookup that a download waits for`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val f = Fixture(this).apply {
+            client.infoResult = Result.success(video)
+            client.beforeMediaResult = { gate.await() }
+        }
+        val settings = DownloadSettings()
+
+        f.fetcher.prefetch("https://e.com/v", settings)
+        runCurrent()
+        val id = f.manager.enqueue(request(settings = settings))
+        runCurrent()
+        f.fetcher.cancel("https://e.com/v", settings)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(1, f.client.mediaFetchCount)
+        assertEquals(0, f.client.fetchCount)
+    }
+
+    @Test
     fun `paused is not active and a direct request carries its size`() = runTest {
         assertFalse(DownloadState.Paused(50, 100).isActive)
         val f = Fixture(this)
@@ -597,6 +665,30 @@ class DownloadManagerTest {
         assertTrue(f.manager.tasks.value.none { it.id == b })
         assertTrue(f.engine.discarded.containsAll(listOf(a, b)))
         assertTrue(f.storage.deletedDirect.containsAll(listOf(a, b)))
+    }
+
+    @Test
+    fun `retry after a failed direct export does not download again`() = runTest {
+        val f = Fixture(this).directLink()
+        f.storage.directRoot = folder.root
+        f.exporter.result = Result.failure(java.io.IOException("disk full"))
+        f.engine.downloadBlock = { id, _ ->
+            val file = File(folder.root, "$id/file.zip")
+            file.parentFile!!.mkdirs()
+            file.writeBytes(ByteArray(100))
+            DownloadOutcome.Completed(file.path)
+        }
+
+        val id = f.manager.enqueue(request())
+        advanceUntilIdle()
+        assertEquals(FailureKind.Storage, (f.state(id) as DownloadState.Failed).kind)
+
+        f.exporter.result = Result.success(listOf(ExportedFile("file.zip", "content://media/2", "application/zip", false)))
+        f.manager.retry(id)
+        advanceUntilIdle()
+
+        assertTrue(f.state(id) is DownloadState.Completed)
+        assertEquals(listOf(id), f.engine.downloads)
     }
 
     @Test

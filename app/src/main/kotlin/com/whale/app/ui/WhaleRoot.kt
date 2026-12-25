@@ -65,6 +65,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
     val back: () -> Unit = {
         if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) navController.popBackStack()
     }
+    fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         NavHost(
             navController = navController,
@@ -78,10 +79,10 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                 DownloadScreen(
                     sharedUrl = sharedUrl,
                     onSharedUrlConsumed = onSharedUrlConsumed,
-                    onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
-                    onOpenQueue = { navController.navigate(QueueRoute) { launchSingleTop = true } },
-                    onOpenDownloads = { navController.navigate(DownloadsRoute) { launchSingleTop = true } },
-                    onOpenFormats = { navController.navigate(FormatRoute) { launchSingleTop = true } },
+                    onOpenSettings = { open(SettingsRoute) },
+                    onOpenQueue = { open(QueueRoute) },
+                    onOpenDownloads = { open(DownloadsRoute) },
+                    onOpenFormats = { open(FormatRoute) },
                 )
             }
             animatedComposable<FormatRoute>(direction) { entry ->
@@ -95,7 +96,7 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
             animatedComposable<SettingsRoute>(direction) {
                 SettingsRootPage(
                     onNavigateBack = back,
-                    onOpenCategory = { navController.navigate(SettingsCategoryRoute(it.name)) { launchSingleTop = true } },
+                    onOpenCategory = { open(SettingsCategoryRoute(it.name)) },
                 )
             }
             animatedComposable<SettingsCategoryRoute>(direction) { entry ->
@@ -105,61 +106,37 @@ fun WhaleRoot(sharedUrl: String? = null, onSharedUrlConsumed: () -> Unit = {}) {
                     SettingsCategory.Directory -> DirectoryPage(onNavigateBack = back)
                     SettingsCategory.Format -> FormatSettingsPage(
                         onNavigateBack = back,
-                        onOpenSubtitles = { navController.navigate(SubtitleSettingsRoute) { launchSingleTop = true } },
+                        onOpenSubtitles = { open(SubtitleSettingsRoute) },
                     )
                     SettingsCategory.Network -> NetworkPage(
                         onNavigateBack = back,
-                        onOpenCookies = { navController.navigate(CookiesRoute) { launchSingleTop = true } },
+                        onOpenCookies = { open(CookiesRoute) },
                     )
                     SettingsCategory.Interaction -> InteractionPage(onNavigateBack = back)
                     SettingsCategory.Commands -> CommandTemplatesPage(
                         onNavigateBack = back,
-                        onEditTemplate = { id ->
-                            navController.navigate(TemplateEditRoute(id)) { launchSingleTop = true }
-                        },
+                        onEditTemplate = { id -> open(TemplateEditRoute(id)) },
                     )
-                    SettingsCategory.Appearance ->
-                        AppearancePage(
-                            onNavigateBack = back,
-                            onOpenDarkTheme = {
-                                navController.navigate(DarkThemeRoute) { launchSingleTop = true }
-                            },
-                            onOpenLanguages = {
-                                navController.navigate(LanguagesRoute) { launchSingleTop = true }
-                            },
-                        )
-                    SettingsCategory.About ->
-                        AboutPage(
-                            onNavigateBack = back,
-                            onOpenCredits = {
-                                navController.navigate(CreditsRoute) { launchSingleTop = true }
-                            },
-                        )
+                    SettingsCategory.Appearance -> AppearancePage(
+                        onNavigateBack = back,
+                        onOpenDarkTheme = { open(DarkThemeRoute) },
+                        onOpenLanguages = { open(LanguagesRoute) },
+                    )
+                    SettingsCategory.About -> AboutPage(onNavigateBack = back, onOpenCredits = { open(CreditsRoute) })
                 }
             }
             animatedComposable<TemplateEditRoute>(direction) { entry ->
-                TemplateEditPage(
-                    templateId = entry.toRoute<TemplateEditRoute>().id,
-                    onDismissRequest = back,
-                )
+                TemplateEditPage(templateId = entry.toRoute<TemplateEditRoute>().id, onNavigateBack = back)
             }
             animatedComposable<CreditsRoute>(direction) { CreditsPage(onNavigateBack = back) }
             animatedComposable<SubtitleSettingsRoute>(direction) { SubtitlePage(onNavigateBack = back) }
             animatedComposable<DarkThemeRoute>(direction) { DarkThemePage(onNavigateBack = back) }
             animatedComposable<LanguagesRoute>(direction) { LanguagesPage(onNavigateBack = back) }
             animatedComposable<CookiesRoute>(direction) {
-                CookiesPage(
-                    onNavigateBack = back,
-                    onOpenWebView = { url ->
-                        navController.navigate(CookieWebViewRoute(url)) { launchSingleTop = true }
-                    },
-                )
+                CookiesPage(onNavigateBack = back, onOpenWebView = { url -> open(CookieWebViewRoute(url)) })
             }
             animatedComposable<CookieWebViewRoute>(direction) { entry ->
-                CookieWebViewPage(
-                    url = entry.toRoute<CookieWebViewRoute>().url,
-                    onNavigateBack = back,
-                )
+                CookieWebViewPage(url = entry.toRoute<CookieWebViewRoute>().url, onNavigateBack = back)
             }
         }
     }

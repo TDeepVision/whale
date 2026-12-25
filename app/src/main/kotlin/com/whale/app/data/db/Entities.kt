@@ -34,6 +34,7 @@ data class CookieProfileEntity(
     val content: String,
 )
 
+/** Not used yet; the table is part of the installed database, so removing it needs a migration. */
 @Entity(tableName = "option_shortcut")
 @Serializable
 data class OptionShortcutEntity(

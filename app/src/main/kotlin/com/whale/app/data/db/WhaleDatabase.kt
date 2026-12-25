@@ -17,5 +17,4 @@ abstract class WhaleDatabase : RoomDatabase() {
     abstract fun downloadHistoryDao(): DownloadHistoryDao
     abstract fun commandTemplateDao(): CommandTemplateDao
     abstract fun cookieProfileDao(): CookieProfileDao
-    abstract fun optionShortcutDao(): OptionShortcutDao
 }

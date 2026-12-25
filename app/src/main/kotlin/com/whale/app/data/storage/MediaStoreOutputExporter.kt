@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.FileUtils
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.whale.app.core.download.ExportedFile
@@ -11,6 +12,7 @@ import com.whale.app.core.download.OutputExporter
 import com.whale.app.core.files.MimeTypes
 import com.whale.app.di.IoDispatcher
 import com.whale.app.domain.model.DownloadSettings
+import com.whale.app.ui.components.copy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -74,20 +76,21 @@ class MediaStoreOutputExporter @Inject constructor(
         return files.map { file ->
             val target = uniqueFile(File(root, file.relativeTo(stagingDir).path))
             target.parentFile?.mkdirs()
-            file.copyTo(target)
-            file.delete()
+            // Both folders are on the same volume, so a rename is instant whatever the size.
+            if (!file.renameTo(target)) {
+                file.copyTo(target)
+                file.delete()
+            }
             ExportedFile(target.name, target.absolutePath, MimeTypes.fromExtension(target.name), MimeTypes.isMediaFile(target))
         }
     }
 
     private fun uniqueFile(file: File): File {
-        if (!file.exists()) return file
-        var index = 1
-        while (true) {
-            val candidate = File(file.parentFile, "${file.nameWithoutExtension} ($index).${file.extension}")
-            if (!candidate.exists()) return candidate
-            index++
-        }
+        val extension = if (file.extension.isEmpty()) "" else ".${file.extension}"
+        return generateSequence(1) { it + 1 }
+            .map { File(file.parentFile, "${file.nameWithoutExtension} ($it)$extension") }
+            .let { sequenceOf(file) + it }
+            .first { !it.exists() }
     }
 
     private fun copyToDownloads(relativeDir: String, isAudio: Boolean, file: File, mime: String): ExportedFile {
@@ -104,14 +107,8 @@ class MediaStoreOutputExporter @Inject constructor(
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Could not create ${file.name} in Downloads")
-        try {
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                ?: throw IOException("Could not open ${file.name} for writing")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        } catch (e: IOException) {
-            resolver.delete(uri, null, null)
-            throw e
-        }
+        writeOrUndo(file, uri, undo = { resolver.delete(uri, null, null) })
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         return ExportedFile(file.name, uri.toString(), mime, MimeTypes.isMediaFile(file))
     }
 
@@ -124,19 +121,23 @@ class MediaStoreOutputExporter @Inject constructor(
         }
         val target = dir.createFile(mime, file.name)
             ?: throw IOException("Could not create ${file.name}")
+        writeOrUndo(file, target.uri, undo = { target.delete() })
+        return ExportedFile(target.name ?: file.name, target.uri.toString(), mime, MimeTypes.isMediaFile(file))
+    }
+
+    /** Copies [file] to [uri]; when that fails, [undo] removes the unfinished copy. */
+    private fun writeOrUndo(file: File, uri: Uri, undo: () -> Unit) {
         try {
-            resolver.openOutputStream(target.uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                ?: throw IOException("Could not open ${file.name} for writing")
-        } catch (e: IOException) {
-            target.delete()
+            val output = resolver.openOutputStream(uri) ?: throw IOException("Could not open ${file.name} for writing")
+            // The kernel copies between the two files, without passing gigabytes through small app buffers.
+            output.use { out -> file.inputStream().use { FileUtils.copy(it, out) } }
+        } catch (e: Exception) {
+            undo()
             throw e
         }
-        return ExportedFile(target.name ?: file.name, target.uri.toString(), mime, MimeTypes.isMediaFile(file))
     }
 
     companion object {
         const val DOWNLOADS_ROOT = "Download/Whale"
     }
 }
-
-

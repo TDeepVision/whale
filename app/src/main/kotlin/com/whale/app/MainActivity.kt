@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,27 +14,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.domain.model.DarkThemeMode
-import com.whale.app.ui.MainViewModel
 import com.whale.app.ui.WhaleRoot
 import com.whale.app.ui.theme.WhaleTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    @Inject lateinit var settings: SettingsRepository
 
     /** A link shared from another app, waiting to be put into the URL field. */
     private var sharedUrl by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Hold the splash until the stored theme is known, so the first frame never shows defaults.
-        installSplashScreen().setKeepOnScreenCondition { viewModel.theme.value == null }
+        // Hold the splash until the stored settings are known, so the first frame never shows defaults.
+        installSplashScreen().setKeepOnScreenCondition { settings.stored.value == null }
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) sharedUrl = extractSharedUrl(intent)
         setContent {
-            val theme by viewModel.theme.collectAsStateWithLifecycle()
-            val t = theme ?: return@setContent
+            val stored by settings.stored.collectAsStateWithLifecycle()
+            val t = stored?.app ?: return@setContent
             val dark = when (t.darkTheme) {
                 DarkThemeMode.FollowSystem -> isSystemInDarkTheme()
                 DarkThemeMode.Light -> false

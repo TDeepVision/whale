@@ -9,7 +9,7 @@ use crate::parser::{
     filename_from_disposition, filename_from_url, is_direct_mime, parse_content_range, sanitize_file_name,
 };
 use crate::{DownloadObserver, DownloadOutcome, EngineError};
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderMap, IF_RANGE, LAST_MODIFIED, RANGE};
+use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderMap, IF_RANGE, LAST_MODIFIED, RANGE, RETRY_AFTER};
 use reqwest::{Client, StatusCode};
 use std::collections::VecDeque;
 use std::mem::DropGuard;
@@ -33,6 +33,8 @@ const MIN_CHUNK_BYTES: u64 = 512 * 1024;
 const CHUNKS_PER_CONNECTION: u64 = 4;
 const MIN_QUEUED_CHUNK_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_RETRIES: u32 = 3;
+/// The longest wait a server can ask for with `Retry-After`, in seconds.
+const MAX_RETRY_AFTER: u64 = 60;
 /// The reported speed is an average over about this long.
 const SPEED_WINDOW: Duration = Duration::from_secs(2);
 
@@ -74,8 +76,37 @@ struct Ctx {
     starts: Vec<u64>,
     /// Next byte to write per chunk. Updated only after the bytes were written.
     progress: Vec<AtomicU64>,
+    /// Seconds the server last asked to wait before the next request.
+    retry_after: AtomicU64,
     db: Option<Arc<Mutex<Db>>>,
     observer: Arc<dyn DownloadObserver>,
+}
+
+/// The chunks nobody works on yet, as (index, last byte), and the number of workers taking them.
+struct Queue {
+    pending: VecDeque<(usize, u64)>,
+    workers: usize,
+}
+
+impl Queue {
+    /// The next chunk, or `None` when the calling worker is done.
+    fn next(&mut self) -> Option<(usize, u64)> {
+        let next = self.pending.pop_front();
+        if next.is_none() {
+            self.workers -= 1;
+        }
+        next
+    }
+
+    /// Hands `chunk` to the other workers so that the caller can stop. False for the last worker, which must go on.
+    fn give_back(&mut self, chunk: (usize, u64)) -> bool {
+        if self.workers <= 1 {
+            return false;
+        }
+        self.pending.push_front(chunk);
+        self.workers -= 1;
+        true
+    }
 }
 
 impl Ctx {
@@ -141,7 +172,10 @@ pub(crate) async fn run(job: Job) -> Result<DownloadOutcome, EngineError> {
     let (task, chunks) = match saved {
         Some((task, chunks)) if task.url == url && part_matches(&part, task.total).await => (task, chunks),
         _ => {
-            let probe = probe(&job.client, &job.url).await?;
+            let probe = tokio::select! {
+                _ = job.pause.cancelled() => return Ok(DownloadOutcome::Paused),
+                probe = probe(&job.client, &job.url) => probe?,
+            };
             match probe.total {
                 Some(total) if probe.supports_range && total > 0 => start_fresh(&job, &part, total, probe.validator).await?,
                 _ => return run_single(&job, &part).await,
@@ -159,6 +193,7 @@ pub(crate) async fn run(job: Job) -> Result<DownloadOutcome, EngineError> {
         stop: job.pause.child_token(),
         starts: chunks.iter().map(|c| c.start).collect(),
         progress: chunks.iter().map(|c| AtomicU64::new(c.offset)).collect(),
+        retry_after: AtomicU64::new(0),
         db: Some(job.db.clone()),
         observer: job.observer.clone(),
     });
@@ -170,7 +205,7 @@ pub(crate) async fn run(job: Job) -> Result<DownloadOutcome, EngineError> {
     let pending: VecDeque<(usize, u64)> =
         chunks.iter().enumerate().filter(|(_, c)| c.offset <= c.end).map(|(idx, c)| (idx, c.end)).collect();
     let connections = usize::from(job.connections.clamp(1, MAX_CONNECTIONS)).min(pending.len());
-    let queue = Arc::new(Mutex::new(pending));
+    let queue = Arc::new(Mutex::new(Queue { pending, workers: connections }));
     let mut workers = JoinSet::new();
     for _ in 0..connections {
         workers.spawn(worker(ctx.clone(), queue.clone()));
@@ -254,6 +289,7 @@ async fn run_single(job: &Job, part: &Path) -> Result<DownloadOutcome, EngineErr
         stop,
         starts: vec![0],
         progress: vec![AtomicU64::new(0)],
+        retry_after: AtomicU64::new(0),
         db: None,
         observer: job.observer.clone(),
     });
@@ -274,38 +310,45 @@ async fn run_single(job: &Job, part: &Path) -> Result<DownloadOutcome, EngineErr
     Ok(DownloadOutcome::Completed { path: job.dest.to_string_lossy().into_owned() })
 }
 
-/// Takes chunks from `queue` until it is empty or the run stops.
-async fn worker(ctx: Arc<Ctx>, queue: Arc<Mutex<VecDeque<(usize, u64)>>>) -> Result<(), EngineError> {
+/// Takes chunks from `queue` until it is empty, the run stops, or the server wants fewer connections.
+async fn worker(ctx: Arc<Ctx>, queue: Arc<Mutex<Queue>>) -> Result<(), EngineError> {
     let mut file = OpenOptions::new().write(true).open(&ctx.part).await?;
     loop {
         // The guard must be gone before the await below.
-        let next = crate::lock(&queue).pop_front();
+        let next = crate::lock(&queue).next();
         match next {
-            Some((idx, end)) if !ctx.stop.is_cancelled() => download_chunk(&ctx, &mut file, idx, end).await?,
+            Some((idx, end)) if !ctx.stop.is_cancelled() => {
+                if !download_chunk(&ctx, &mut file, idx, end, &queue).await? {
+                    return Ok(());
+                }
+            }
             _ => return Ok(()),
         }
     }
 }
 
 /// Downloads `[progress[idx] ..= end]`, retrying from the current offset on network errors.
-async fn download_chunk(ctx: &Ctx, file: &mut File, idx: usize, end: u64) -> Result<(), EngineError> {
+/// Returns false when the server throttles and the chunk went back to `queue`: this worker should stop.
+async fn download_chunk(ctx: &Ctx, file: &mut File, idx: usize, end: u64, queue: &Mutex<Queue>) -> Result<bool, EngineError> {
     let mut attempt = 0;
     loop {
         let offset = ctx.progress[idx].load(Ordering::Acquire);
         if offset > end || ctx.stop.is_cancelled() {
-            return Ok(());
+            return Ok(true);
         }
         match fetch_range(ctx, file, idx, offset, end).await {
             Ok(()) => {}
+            Err(e) if e.is_throttled() && crate::lock(queue).give_back((idx, end)) => return Ok(false),
             Err(e) if e.is_retryable() && attempt < MAX_RETRIES => {
                 // Retries count per stall, not per chunk: progress since the last failure resets them.
                 if ctx.progress[idx].load(Ordering::Acquire) > offset {
                     attempt = 0;
                 }
                 attempt += 1;
-                let backoff = Duration::from_secs(1 << (attempt - 1));
+                let asked = if e.is_throttled() { ctx.retry_after.load(Ordering::Acquire) } else { 0 };
+                let backoff = Duration::from_secs(asked.max(1 << (attempt - 1)));
                 tokio::select! {
-                    _ = ctx.stop.cancelled() => return Ok(()),
+                    _ = ctx.stop.cancelled() => return Ok(true),
                     _ = tokio::time::sleep(backoff) => {}
                 }
             }
@@ -331,7 +374,11 @@ async fn fetch_range(ctx: &Ctx, file: &mut File, idx: usize, offset: u64, end: u
             let changed = ctx.validator.is_some() && validator_of(resp.headers()) != ctx.validator;
             return Err(if changed { EngineError::ResourceChanged } else { EngineError::RangeNotHonored });
         }
-        status => return Err(EngineError::Http { status: status.as_u16() }),
+        status => {
+            let asked = header(resp.headers(), RETRY_AFTER.as_str()).and_then(|v| v.parse().ok()).unwrap_or(0);
+            ctx.retry_after.store(asked.min(MAX_RETRY_AFTER), Ordering::Release);
+            return Err(EngineError::Http { status: status.as_u16() });
+        }
     }
     let range = header(resp.headers(), CONTENT_RANGE.as_str()).and_then(|v| parse_content_range(&v));
     match range {
@@ -339,28 +386,16 @@ async fn fetch_range(ctx: &Ctx, file: &mut File, idx: usize, offset: u64, end: u
         Some(cr) if cr.start == offset => return Err(EngineError::ResourceChanged),
         _ => return Err(EngineError::RangeNotHonored),
     }
-    let new_offset = offset + copy_body_at(ctx, resp, file, idx, offset, end).await?;
+    file.seek(SeekFrom::Start(offset)).await?;
+    let new_offset = offset + copy_body(ctx, resp, file, idx, end - offset + 1).await?;
     if new_offset <= end && !ctx.stop.is_cancelled() {
         return Err(EngineError::Network { msg: "connection closed early".into() });
     }
     Ok(())
 }
 
-/// Writes the body at `offset` and advances `progress[idx]` after each write.
-async fn copy_body_at(
-    ctx: &Ctx,
-    resp: reqwest::Response,
-    file: &mut File,
-    idx: usize,
-    offset: u64,
-    end: u64,
-) -> Result<u64, EngineError> {
-    file.seek(SeekFrom::Start(offset)).await?;
-    let written = copy_body(ctx, resp, file, idx, end - offset + 1).await?;
-    Ok(written)
-}
-
-/// Copies at most `limit` bytes from `resp` into `file`, stopping early on `ctx.stop`.
+/// Copies at most `limit` bytes from `resp` into `file` and advances `progress[idx]` after each write.
+/// Stops early on `ctx.stop`.
 async fn copy_body(
     ctx: &Ctx,
     mut resp: reqwest::Response,

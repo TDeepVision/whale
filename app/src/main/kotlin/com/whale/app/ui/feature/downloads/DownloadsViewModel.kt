@@ -1,16 +1,29 @@
 package com.whale.app.ui.feature.downloads
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.whale.app.R
+import com.whale.app.core.download.ExportedFile
 import com.whale.app.core.files.FileOperations
+import com.whale.app.core.files.readDocument
+import com.whale.app.core.files.writeDocument
 import com.whale.app.data.db.DownloadHistoryDao
 import com.whale.app.data.db.DownloadedVideoEntity
+import com.whale.app.ui.components.copy
+import com.whale.app.ui.util.UiMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,8 +39,10 @@ data class DownloadsUiState(
     val platforms: List<String> = emptyList(),
     /** Size, existence and type of the files, filled in as they are read. */
     val files: Map<Long, StoredFile> = emptyMap(),
+    /** True until the history is read for the first time. */
+    val isLoading: Boolean = false,
     /** True when the history is empty regardless of the filters. */
-    val isHistoryEmpty: Boolean = true,
+    val isHistoryEmpty: Boolean = false,
     val selectedIds: Set<Long> = emptySet(),
 ) {
     val isSelecting: Boolean get() = selectedIds.isNotEmpty()
@@ -38,12 +53,15 @@ data class DownloadsUiState(
 class DownloadsViewModel @Inject constructor(
     private val history: DownloadHistoryDao,
     private val fileOps: FileOperations,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val filters = MutableStateFlow(HistoryFilters())
     private val searchOpen = MutableStateFlow(false)
     private val selection = MutableStateFlow(SelectionState())
     private val stored = MutableStateFlow<Map<Long, StoredFile>>(emptyMap())
+    private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 1)
+    val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
 
     val uiState: StateFlow<DownloadsUiState> = combine(history.observeAll(), filters, searchOpen, selection, stored) { all, f, search, selected, files ->
         DownloadsUiState(
@@ -55,32 +73,26 @@ class DownloadsViewModel @Inject constructor(
             isHistoryEmpty = all.isEmpty(),
             selectedIds = selected.retainOnly(all.map { it.id }).ids,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DownloadsUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DownloadsUiState(isLoading = true))
 
     init {
         // Read file details for new history rows as they appear (needed for the type chips and sizes).
-        viewModelScope.launch {
-            history.observeAll().collect { all -> loadDetails(all, onlyMissing = true) }
-        }
+        viewModelScope.launch { history.observeAll().collect { all -> loadDetails(all.filter { it.id !in stored.value }) } }
     }
 
-    /** Re-reads every file, so files deleted or moved outside the app show as unavailable. */
+    /** Re-reads the known files, so files deleted or moved outside the app show as unavailable. */
     fun refreshFiles() {
-        viewModelScope.launch { loadDetails(history.getAll(), onlyMissing = false) }
+        viewModelScope.launch { loadDetails(history.getAll().filter { it.id in stored.value }) }
     }
 
-    private suspend fun loadDetails(all: List<DownloadedVideoEntity>, onlyMissing: Boolean) {
-        val known = stored.value.keys
-        val targets = if (onlyMissing) all.filter { it.id !in known } else all
-        if (targets.isEmpty()) return
-        val loaded = withContext(Dispatchers.IO) {
-            targets.associate { item ->
-                val details = fileOps.details(item.filePath)
-                item.id to StoredFile(details.exists, details.sizeBytes, details.mimeType)
-            }
-        }
+    private suspend fun loadDetails(items: List<DownloadedVideoEntity>) {
+        if (items.isEmpty()) return
+        val loaded = withContext(Dispatchers.IO) { items.associate { it.id to readFile(it) } }
         stored.update { it + loaded }
     }
+
+    private fun readFile(item: DownloadedVideoEntity) = fileOps.details(item.filePath).let { StoredFile(it.exists, it.sizeBytes, it.mimeType) }
 
     // ---- filters and search --------------------------------------------------------------------
 
@@ -93,75 +105,69 @@ class DownloadsViewModel @Inject constructor(
 
     fun onQueryChange(value: String) = filters.update { it.copy(query = value) }
 
-    fun openSearch() = searchOpen.update { true }
-
-    /** Closes the search field and clears the search text. */
-    fun closeSearch() {
-        searchOpen.update { false }
-        filters.update { it.copy(query = "") }
+    /** Closing the search also clears its text. */
+    fun setSearchOpen(open: Boolean) {
+        searchOpen.value = open
+        if (!open) onQueryChange("")
     }
 
-    // ---- multi-selection -----------------------------------------------------------------------
+    // ---- selection and deletion ----------------------------------------------------------------
 
     fun toggleSelected(id: Long) = selection.update { it.toggle(id) }
 
-    fun toggleSelectAll() {
-        val visible = uiState.value.items.map { it.id }
-        selection.update { it.toggleAll(visible) }
+    fun toggleSelectAll() = selection.update { it.toggleAll(uiState.value.items.map { item -> item.id }) }
+
+    fun clearSelection() {
+        selection.value = SelectionState()
     }
 
-    fun clearSelection() = selection.update { SelectionState() }
-
-    /** Removes the selected entries; with [deleteFiles] their files are deleted from storage too. */
-    fun deleteSelected(deleteFiles: Boolean) {
-        val ids = uiState.value.selectedIds
-        if (ids.isEmpty()) return
+    /** Removes the entries [ids]; with [deleteFiles] their files are deleted from storage too. */
+    fun delete(ids: Set<Long>, deleteFiles: Boolean) {
         viewModelScope.launch {
             if (deleteFiles) {
-                val paths = history.getAll().filter { it.id in ids }.map { it.filePath }
-                withContext(Dispatchers.IO) { paths.forEach(fileOps::delete) }
+                val items = history.getAll().filter { it.id in ids }
+                withContext(Dispatchers.IO) { items.forEach { fileOps.delete(it.filePath) } }
             }
-            history.deleteByIds(ids.toList())
-            selection.update { SelectionState() }
+            // SQLite on Android 10 and 11 allows 999 values in one statement.
+            ids.chunked(MAX_IDS_PER_STATEMENT).forEach { history.deleteByIds(it) }
+            clearSelection()
         }
     }
 
-    // ---- single items --------------------------------------------------------------------------
+    // ---- files ---------------------------------------------------------------------------------
 
-    /** Removes the entry; with [deleteFile] the downloaded file is deleted from storage too. */
-    fun delete(item: DownloadedVideoEntity, deleteFile: Boolean) {
+    /** The file to open for [item], or null when it is gone. */
+    suspend fun fileOf(item: DownloadedVideoEntity): ExportedFile? {
+        val file = withContext(Dispatchers.IO) { readFile(item) }
+        stored.update { it + (item.id to file) }
+        return if (file.exists) ExportedFile(item.title, item.filePath, file.mimeType, isMedia = true) else null
+    }
+
+    /** Writes the whole history to the document [uri]. */
+    fun export(uri: Uri, type: BackupType) {
         viewModelScope.launch {
-            if (deleteFile) withContext(Dispatchers.IO) { fileOps.delete(item.filePath) }
-            history.deleteById(item.id)
+            val text = withContext(Dispatchers.Default) { HistoryBackup.encode(history.getAll(), type) }
+            val saved = context.writeDocument(uri, text).isSuccess
+            _messages.emit(UiMessage(if (saved) R.string.export_done else R.string.export_failed))
         }
     }
 
-    // ---- export / import -----------------------------------------------------------------------
-
-    suspend fun exportHistory(type: BackupType): String = HistoryBackup.encode(history.getAll(), type)
-
-    /** Adds the backup's entries that are not already in the history; reports how many were added, or null for a bad file. */
-    fun importHistory(text: String, onResult: (Int?) -> Unit) {
+    /** Adds the entries of the backup [uri] that are not in the history yet. */
+    fun import(uri: Uri) {
         viewModelScope.launch {
-            val items = try {
-                HistoryBackup.decode(text)
-            } catch (_: IllegalArgumentException) {
-                onResult(null)
-                return@launch
+            val items = context.readDocument(uri).mapCatching(HistoryBackup::decode).getOrNull()
+            if (items == null) {
+                _messages.emit(UiMessage(R.string.import_bad_file))
+            } else {
+                val before = history.getAll().size
+                history.insertAll(items)
+                _messages.emit(UiMessage(R.string.import_added, history.getAll().size - before))
             }
-            val before = history.getAll().size
-            history.insertAll(items)
-            onResult(history.getAll().size - before)
         }
     }
-
-    suspend fun mimeType(item: DownloadedVideoEntity): String =
-        withContext(Dispatchers.IO) { fileOps.mimeType(item.filePath) }
-
-    suspend fun fileExists(item: DownloadedVideoEntity): Boolean =
-        withContext(Dispatchers.IO) { fileOps.exists(item.filePath) }
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+        const val MAX_IDS_PER_STATEMENT = 900
     }
 }

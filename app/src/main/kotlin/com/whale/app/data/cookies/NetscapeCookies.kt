@@ -35,12 +35,10 @@ fun List<NetscapeCookie>.toNetscapeFile(): String {
 fun chromiumExpiryToUnix(expiresUtc: Long): Long =
     if (expiresUtc == 0L) 0L else (expiresUtc / 1_000_000 - CHROMIUM_UNIX_EPOCH_OFFSET).coerceAtLeast(0)
 
-/** Returns the cookie domain and whether it applies to subdomains; host-only stays host-only. */
-fun normalizeHost(hostKey: String): Pair<String, Boolean> = hostKey to hostKey.startsWith(".")
-
 fun parseNetscape(text: String): Result<List<NetscapeCookie>> {
     val cookies = mutableListOf<NetscapeCookie>()
-    for ((index, raw) in text.lineSequence().withIndex()) {
+    // Windows tools may start the file with a byte order mark.
+    for ((index, raw) in text.removePrefix("\uFEFF").lineSequence().withIndex()) {
         val line = if (raw.startsWith("#HttpOnly_")) raw.removePrefix("#HttpOnly_") else raw
         if (line.isBlank() || line.startsWith("#")) continue
         val fields = line.split('\t')

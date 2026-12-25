@@ -1,6 +1,7 @@
 // Adapted from Seal (GPL-3.0), https://github.com/JunkFood02/Seal
 package com.whale.app.ui.feature.settings.pages
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.ArtTrack
@@ -16,235 +17,144 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.VideoSettings
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
-import com.whale.app.domain.model.AudioCodecPreference
-import com.whale.app.domain.model.AudioQualityPreference
-import com.whale.app.domain.model.VideoCodecPreference
-import com.whale.app.domain.model.VideoResolutionPreference
-import com.whale.app.ui.feature.settings.SettingsPageScaffold
+import com.whale.app.domain.model.AudioConversion
+import com.whale.app.ui.components.ActionDialog
+import com.whale.app.ui.components.SingleChoiceDialog
+import com.whale.app.ui.components.TextInputDialog
+import com.whale.app.ui.components.copy
 import com.whale.app.ui.feature.settings.SettingsViewModel
-import com.whale.app.ui.feature.settings.components.PreferenceInfo
-import com.whale.app.ui.feature.settings.components.PreferenceItem
-import com.whale.app.ui.feature.settings.components.PreferenceSubtitle
-import com.whale.app.ui.feature.settings.components.PreferenceSwitch
-import com.whale.app.ui.feature.settings.components.PreferenceSwitchWithDivider
+import com.whale.app.ui.feature.settings.components.PreferenceSplitSwitch
+import com.whale.app.ui.feature.settings.components.SettingsPage
+import com.whale.app.ui.feature.settings.components.info
+import com.whale.app.ui.feature.settings.components.preference
+import com.whale.app.ui.feature.settings.components.splitSwitch
+import com.whale.app.ui.feature.settings.components.subtitle
+import com.whale.app.ui.feature.settings.components.switch
+
+private enum class FormatDialog { AudioFormat, AudioQuality, AudioConversion, VideoFormat, VideoQuality, Sorting, ClipWarning, MergeWarning }
 
 @Composable
-fun FormatSettingsPage(
-    onNavigateBack: () -> Unit,
-    onOpenSubtitles: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
+fun FormatSettingsPage(onNavigateBack: () -> Unit, onOpenSubtitles: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
     val a = state.app
     val audio = d.extractAudio
+    val subtitlesNeedMkv = d.downloadSubtitle && d.embedSubtitle
+    var dialog by rememberSaveable { mutableStateOf<FormatDialog?>(null) }
 
-    var dialog by remember { mutableStateOf<FormatDialog?>(null) }
-
-    SettingsPageScaffold(stringResource(R.string.pref_format), onNavigateBack) {
-        if (a.customCommandEnabled) {
-            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+    SettingsPage(R.string.pref_format, onNavigateBack) {
+        if (a.customCommandEnabled) info(R.string.pref_custom_command_enabled_hint)
+        subtitle(R.string.pref_audio)
+        switch(R.string.pref_extract_audio, R.string.pref_extract_audio_summary, Icons.Outlined.MusicNote, audio) {
+            viewModel.updateDownload { it.copy(extractAudio = !it.extractAudio) }
         }
-        item { PreferenceSubtitle(stringResource(R.string.pref_audio)) }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_extract_audio),
-                description = stringResource(R.string.pref_extract_audio_summary),
-                icon = Icons.Outlined.MusicNote,
-                isChecked = audio,
-                onClick = { viewModel.updateDownload { it.copy(extractAudio = !it.extractAudio) } },
-            )
-        }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_audio_format_preference),
-                description = stringResource(audioCodecLabel(d.audioCodec)),
-                icon = Icons.Outlined.AudioFile,
-                onClick = { dialog = FormatDialog.AudioFormat },
-            )
-        }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_audio_quality),
-                description = stringResource(audioQualityLabel(d.audioQuality)),
-                icon = Icons.Outlined.HighQuality,
-                onClick = { dialog = FormatDialog.AudioQuality },
-            )
-        }
-        item {
-            PreferenceSwitchWithDivider(
+        preference(R.string.pref_audio_format_preference, audioCodecLabel(d.audioCodec), Icons.Outlined.AudioFile) { dialog = FormatDialog.AudioFormat }
+        preference(R.string.pref_audio_quality, audioQualityLabel(d.audioQuality), Icons.Outlined.HighQuality) { dialog = FormatDialog.AudioQuality }
+        item(R.string.pref_convert_audio_format, "splitSwitch") {
+            PreferenceSplitSwitch(
                 title = stringResource(R.string.pref_convert_audio_format),
                 description = stringResource(R.string.pref_convert_to, d.audioConversion.ytdlpValue),
                 icon = Icons.Outlined.Sync,
                 enabled = audio,
-                isChecked = d.convertAudio,
+                checked = d.convertAudio,
                 onClick = { dialog = FormatDialog.AudioConversion },
-                onChecked = { viewModel.updateDownload { it.copy(convertAudio = !it.convertAudio) } },
+                onToggle = { viewModel.updateDownload { it.copy(convertAudio = !it.convertAudio) } },
             )
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_embed_metadata),
-                description = stringResource(R.string.pref_embed_metadata_desc),
-                icon = Icons.Outlined.ArtTrack,
-                enabled = audio,
-                isChecked = d.embedMetadata,
-                onClick = { viewModel.updateDownload { it.copy(embedMetadata = !it.embedMetadata) } },
-            )
+        switch(R.string.pref_embed_metadata, R.string.pref_embed_metadata_desc, Icons.Outlined.ArtTrack, d.embedMetadata, enabled = audio) {
+            viewModel.updateDownload { it.copy(embedMetadata = !it.embedMetadata) }
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_crop_artwork),
-                description = stringResource(R.string.pref_crop_artwork_desc),
-                icon = Icons.Outlined.Crop,
-                enabled = audio && d.embedMetadata,
-                isChecked = d.cropArtwork,
-                onClick = { viewModel.updateDownload { it.copy(cropArtwork = !it.cropArtwork) } },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.setting_embed_thumbnail),
-                icon = Icons.Outlined.Image,
-                enabled = audio,
-                isChecked = d.embedThumbnail,
-                onClick = { viewModel.updateDownload { it.copy(embedThumbnail = !it.embedThumbnail) } },
-            )
+        switch(R.string.pref_crop_artwork, R.string.pref_crop_artwork_desc, Icons.Outlined.Crop, d.cropArtwork, enabled = audio && d.embedMetadata) {
+            viewModel.updateDownload { it.copy(cropArtwork = !it.cropArtwork) }
         }
 
-        item { PreferenceSubtitle(stringResource(R.string.pref_video)) }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_video_format_preference),
-                description = stringResource(videoCodecLabel(d.videoCodec)),
-                icon = Icons.Outlined.VideoFile,
-                enabled = !audio && !d.customFormatSorting,
-                onClick = { dialog = FormatDialog.VideoFormat },
-            )
+        subtitle(R.string.pref_video)
+        preference(R.string.pref_video_format_preference, videoCodecLabel(d.videoCodec), Icons.Outlined.VideoFile, enabled = !audio && !d.customFormatSorting) {
+            dialog = FormatDialog.VideoFormat
         }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_video_quality),
-                description = stringResource(videoResolutionLabel(d.videoResolution)),
-                icon = Icons.Outlined.HighQuality,
-                enabled = !audio && !d.customFormatSorting,
-                onClick = { dialog = FormatDialog.VideoQuality },
-            )
+        preference(R.string.pref_video_quality, videoResolutionLabel(d.videoResolution), Icons.Outlined.HighQuality, enabled = !audio && !d.customFormatSorting) {
+            dialog = FormatDialog.VideoQuality
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_remux_container_mkv),
-                description = stringResource(R.string.pref_remux_container_mkv_desc),
-                icon = Icons.Outlined.Movie,
-                enabled = !(d.downloadSubtitle && d.embedSubtitle) && !audio,
-                isChecked = (d.downloadSubtitle && d.embedSubtitle) || d.mergeToMkv,
-                onClick = { viewModel.updateDownload { it.copy(mergeToMkv = !it.mergeToMkv) } },
-            )
-        }
-        if (d.downloadSubtitle && d.embedSubtitle) {
-            item { PreferenceInfo(text = stringResource(R.string.pref_embed_subtitles_mkv_msg)) }
+        switch(
+            title = R.string.pref_remux_container_mkv,
+            description = R.string.pref_remux_container_mkv_desc,
+            icon = Icons.Outlined.Movie,
+            checked = subtitlesNeedMkv || d.mergeToMkv,
+            enabled = !subtitlesNeedMkv && !audio,
+        ) { viewModel.updateDownload { it.copy(mergeToMkv = !it.mergeToMkv) } }
+        if (subtitlesNeedMkv) info(R.string.pref_embed_subtitles_mkv_msg)
+        // Audio files get their cover from "embed metadata"; this one is for videos.
+        switch(R.string.setting_embed_thumbnail, null, Icons.Outlined.Image, d.embedThumbnail, enabled = !audio) {
+            viewModel.updateDownload { it.copy(embedThumbnail = !it.embedThumbnail) }
         }
 
-        item { PreferenceSubtitle(stringResource(R.string.pref_advanced_settings)) }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_subtitle),
-                description = stringResource(R.string.pref_subtitle_desc),
-                icon = Icons.Outlined.Subtitles,
-                onClick = onOpenSubtitles,
-            )
+        subtitle(R.string.pref_advanced_settings)
+        preference(R.string.pref_subtitle, R.string.pref_subtitle_desc, Icons.Outlined.Subtitles, onClick = onOpenSubtitles)
+        splitSwitch(
+            title = R.string.pref_format_sorting,
+            description = R.string.pref_format_sorting_desc,
+            icon = Icons.AutoMirrored.Outlined.Sort,
+            checked = d.customFormatSorting,
+            onClick = { dialog = FormatDialog.Sorting },
+        ) { viewModel.updateDownload { it.copy(customFormatSorting = !it.customFormatSorting) } }
+        switch(R.string.pref_format_selection, R.string.pref_format_selection_desc, Icons.Outlined.VideoSettings, a.formatSelection) {
+            viewModel.updateApp { it.copy(formatSelection = !it.formatSelection) }
         }
-        item {
-            PreferenceSwitchWithDivider(
-                title = stringResource(R.string.pref_format_sorting),
-                description = stringResource(R.string.pref_format_sorting_desc),
-                icon = Icons.AutoMirrored.Outlined.Sort,
-                isChecked = d.customFormatSorting,
-                onClick = { dialog = FormatDialog.Sorting },
-                onChecked = { viewModel.updateDownload { it.copy(customFormatSorting = !it.customFormatSorting) } },
-            )
+        switch(R.string.pref_clip_video, R.string.pref_clip_video_desc, Icons.Outlined.ContentCut, a.videoClip, enabled = a.formatSelection) {
+            if (a.videoClip) viewModel.updateApp { it.copy(videoClip = false) } else dialog = FormatDialog.ClipWarning
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_format_selection),
-                description = stringResource(R.string.pref_format_selection_desc),
-                icon = Icons.Outlined.VideoSettings,
-                isChecked = a.formatSelection,
-                onClick = { viewModel.updateApp { it.copy(formatSelection = !it.formatSelection) } },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_clip_video),
-                description = stringResource(R.string.pref_clip_video_desc),
-                icon = Icons.Outlined.ContentCut,
-                enabled = a.formatSelection,
-                isChecked = a.videoClip,
-                onClick = {
-                    if (a.videoClip) viewModel.updateApp { it.copy(videoClip = false) }
-                    else dialog = FormatDialog.ClipWarning
-                },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_merge_audiostream),
-                description = stringResource(R.string.pref_merge_audiostream_desc),
-                icon = Icons.Outlined.SpatialAudioOff,
-                enabled = a.formatSelection,
-                isChecked = a.mergeAudioStream,
-                onClick = {
-                    if (a.mergeAudioStream) viewModel.updateApp { it.copy(mergeAudioStream = false) }
-                    else dialog = FormatDialog.MergeWarning
-                },
-            )
+        switch(R.string.pref_merge_audiostream, R.string.pref_merge_audiostream_desc, Icons.Outlined.SpatialAudioOff, a.mergeAudioStream, enabled = a.formatSelection) {
+            if (a.mergeAudioStream) viewModel.updateApp { it.copy(mergeAudioStream = false) } else dialog = FormatDialog.MergeWarning
         }
     }
 
-    FormatSettingsDialogs(
-        dialog = dialog,
-        download = d,
-        onDismiss = { dialog = null },
-        onUpdateDownload = viewModel::updateDownload,
-        onUpdateApp = viewModel::updateApp,
-    )
+    val close = { dialog = null }
+    when (dialog) {
+        FormatDialog.AudioFormat -> SingleChoiceDialog(R.string.pref_audio_format_preference, d.audioCodec, AudioCodecOptions, close, Icons.Outlined.AudioFile) { value ->
+            viewModel.updateDownload { it.copy(audioCodec = value) }
+        }
+        FormatDialog.AudioQuality -> SingleChoiceDialog(R.string.pref_audio_quality, d.audioQuality, AudioQualityOptions, close, Icons.Outlined.HighQuality) { value ->
+            viewModel.updateDownload { it.copy(audioQuality = value) }
+        }
+        FormatDialog.AudioConversion -> SingleChoiceDialog(R.string.pref_convert_audio_format, d.audioConversion, AudioConversionOptions, close, Icons.Outlined.Sync) { value ->
+            viewModel.updateDownload { it.copy(audioConversion = value) }
+        }
+        FormatDialog.VideoFormat -> SingleChoiceDialog(R.string.pref_video_format_preference, d.videoCodec, VideoCodecOptions, close, Icons.Outlined.VideoFile) { value ->
+            viewModel.updateDownload { it.copy(videoCodec = value) }
+        }
+        FormatDialog.VideoQuality -> SingleChoiceDialog(R.string.pref_video_quality, d.videoResolution, VideoResolutionOptions, close, Icons.Outlined.HighQuality) { value ->
+            viewModel.updateDownload { it.copy(videoResolution = value) }
+        }
+        FormatDialog.Sorting -> TextInputDialog(
+            title = stringResource(R.string.pref_format_sorting),
+            icon = Icons.AutoMirrored.Outlined.Sort,
+            initial = d.sortingFields,
+            onDismiss = close,
+            placeholder = "res,ext:mp4:m4a",
+            monospace = true,
+        ) { value -> viewModel.updateDownload { it.copy(sortingFields = value) } }
+        FormatDialog.ClipWarning -> ExperimentalFeatureDialog(Icons.Outlined.ContentCut, R.string.pref_clip_video_dialog_msg, close) {
+            viewModel.updateApp { it.copy(videoClip = true) }
+        }
+        FormatDialog.MergeWarning -> ExperimentalFeatureDialog(Icons.Outlined.SpatialAudioOff, R.string.pref_merge_audiostream_desc, close) {
+            viewModel.updateApp { it.copy(mergeAudioStream = true) }
+        }
+        null -> Unit
+    }
 }
 
-fun audioCodecLabel(preference: AudioCodecPreference): Int = when (preference) {
-    AudioCodecPreference.Any -> R.string.pref_not_specified
-    AudioCodecPreference.Opus -> R.string.codec_opus
-    AudioCodecPreference.M4a -> R.string.codec_m4a
-}
-
-fun audioQualityLabel(preference: AudioQualityPreference): Int = when (preference) {
-    AudioQualityPreference.Any -> R.string.pref_unlimited
-    AudioQualityPreference.High -> R.string.quality_high
-    AudioQualityPreference.Medium -> R.string.quality_medium
-    AudioQualityPreference.Low -> R.string.quality_low
-}
-
-fun videoCodecLabel(preference: VideoCodecPreference): Int = when (preference) {
-    VideoCodecPreference.Quality -> R.string.pref_quality
-    VideoCodecPreference.Compatibility -> R.string.codec_compatibility
-    VideoCodecPreference.Any -> R.string.pref_not_specified
-}
-
-fun videoResolutionLabel(preference: VideoResolutionPreference): Int = when (preference) {
-    VideoResolutionPreference.Any -> R.string.pref_unlimited
-    VideoResolutionPreference.P2160 -> R.string.res_2160
-    VideoResolutionPreference.P1440 -> R.string.res_1440
-    VideoResolutionPreference.P1080 -> R.string.res_1080
-    VideoResolutionPreference.P720 -> R.string.res_720
-    VideoResolutionPreference.P480 -> R.string.res_480
-    VideoResolutionPreference.P360 -> R.string.res_360
-    VideoResolutionPreference.Lowest -> R.string.option_lowest
+@Composable
+private fun ExperimentalFeatureDialog(icon: ImageVector, @StringRes message: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    ActionDialog(stringResource(R.string.pref_enable_experimental_feature), onDismiss, icon, onConfirm = onConfirm) { Text(stringResource(message)) }
 }

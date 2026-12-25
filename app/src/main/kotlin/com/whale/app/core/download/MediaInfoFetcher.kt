@@ -11,6 +11,7 @@ import com.whale.app.core.ytdlp.model.decodeMediaInfo
 import com.whale.app.di.ApplicationScope
 import com.whale.app.di.IoDispatcher
 import com.whale.app.domain.model.DownloadSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -43,6 +44,9 @@ class MediaInfoFetcher @Inject constructor(
         /** The selection settings the lookup ran with; its default formats are only right for these. */
         val selection: String,
     ) {
+        /** Set once a download waits for this lookup; it then no longer stops when the link field changes. Guarded by [entries]. */
+        var claimed = false
+
         /** The same lookup with the default formats of other selection settings. Guarded by [entries]. */
         val reselected = HashMap<String, Deferred<FetchedInfo>>()
     }
@@ -50,11 +54,13 @@ class MediaInfoFetcher @Inject constructor(
     /** Access-ordered, so the least recently used lookups are evicted first. */
     private val entries = object : LinkedHashMap<String, Entry>(MAX_ENTRIES, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>): Boolean {
-            val evict = size > MAX_ENTRIES
-            if (evict) eldest.value.deferred.let { d ->
-                if (d.isActive) d.cancel() else d.getCompletedOrNull()?.getOrNull()?.let { storage.deleteInfoJson(it.jsonPath) }
+            if (size <= MAX_ENTRIES) return false
+            val entry = eldest.value
+            when {
+                !entry.deferred.isActive -> entry.deferred.getCompletedOrNull()?.getOrNull()?.let { storage.deleteInfoJson(it.jsonPath) }
+                !entry.claimed -> entry.deferred.cancel()
             }
-            return evict
+            return true
         }
     }
 
@@ -69,12 +75,12 @@ class MediaInfoFetcher @Inject constructor(
         return entry.deferred.await().map { forSelection(entry, it, settings) }
     }
 
-    /** Stops a lookup that is still running (for example when the user edited the link). */
+    /** Stops a lookup that is still running (for example when the user edited the link), unless a download waits for it. */
     fun cancel(url: String, settings: DownloadSettings) {
         val key = keyOf(url, settings)
         synchronized(entries) {
             val entry = entries[key] ?: return
-            if (entry.deferred.isActive) {
+            if (entry.deferred.isActive && !entry.claimed) {
                 entry.deferred.cancel()
                 entries.remove(key)
             }
@@ -82,17 +88,20 @@ class MediaInfoFetcher @Inject constructor(
     }
 
     /**
-     * One video for downloading. Reuses a lookup of the same link when it found a single video;
-     * otherwise (a playlist entry, or a link that is a playlist) runs a video-specific lookup.
+     * One video for downloading. Reuses a lookup of the same link when it found a single video; otherwise (a playlist
+     * entry, or a link that is a playlist) runs a video-specific lookup, which is kept too so a retry can reuse it.
      */
     suspend fun fetchVideo(url: String, settings: DownloadSettings, playlistItem: Int): Result<FetchedInfo> {
-        if (playlistItem == 0) {
-            existing(url, settings)?.let { shared ->
-                val fetched = shared.deferred.await().getOrNull()
-                if (fetched?.info is VideoInfo) return Result.success(forSelection(shared, fetched, settings))
-            }
+        val videoKey = keyOf(url, settings) + "\u0000video" + playlistItem
+        for (key in listOfNotNull(keyOf(url, settings).takeIf { playlistItem == 0 }, videoKey)) {
+            val shared = synchronized(entries) { entries[key]?.takeIf(::isUsable)?.also { it.claimed = true } } ?: continue
+            val fetched = shared.deferred.await().getOrNull()
+            if (fetched?.info is VideoInfo) return Result.success(forSelection(shared, fetched, settings))
         }
-        return lookup(url, settings, playlistItem, flat = false)
+        // Runs in the caller's coroutine, so cancelling the download stops this lookup.
+        return lookup(url, settings, playlistItem, flat = false).onSuccess {
+            synchronized(entries) { entries[videoKey] = Entry(CompletableDeferred(Result.success(it)), PerfLog.now(), selectionOf(settings)) }
+        }
     }
 
     /**
@@ -101,7 +110,7 @@ class MediaInfoFetcher @Inject constructor(
      */
     private suspend fun forSelection(entry: Entry, fetched: FetchedInfo, settings: DownloadSettings): FetchedInfo {
         val video = fetched.info as? VideoInfo ?: return fetched
-        val wanted = YtDlpCommandBuilder.selectionKey(settings, device.av1HardwareDecoding)
+        val wanted = selectionOf(settings)
         if (wanted == entry.selection) return fetched
         return synchronized(entries) {
             entry.reselected.getOrPut(wanted) { scope.async(io) { fetched.copy(info = reselect(video, fetched.jsonPath, settings)) } }
@@ -130,20 +139,14 @@ class MediaInfoFetcher @Inject constructor(
         )
     }
 
-    private fun existing(url: String, settings: DownloadSettings): Entry? =
-        synchronized(entries) { entries[keyOf(url, settings)]?.takeIf { isUsable(it) } }
-
     private fun getOrStart(url: String, settings: DownloadSettings): Entry = synchronized(entries) {
         val key = keyOf(url, settings)
-        entries[key]?.takeIf { isUsable(it) }?.let { return it }
-        val entry = Entry(
-            deferred = scope.async(io) { lookup(url, settings, playlistItem = 0, flat = true) },
-            createdAtMillis = PerfLog.now(),
-            selection = YtDlpCommandBuilder.selectionKey(settings, device.av1HardwareDecoding),
-        )
-        entries[key] = entry
-        entry
+        entries[key]?.takeIf(::isUsable)
+            ?: Entry(scope.async(io) { lookup(url, settings, playlistItem = 0, flat = true) }, PerfLog.now(), selectionOf(settings))
+                .also { entries[key] = it }
     }
+
+    private fun selectionOf(settings: DownloadSettings) = YtDlpCommandBuilder.selectionKey(settings, device.av1HardwareDecoding)
 
     /** Running lookups and fresh successful ones can be shared; failures and stale results cannot. */
     private fun isUsable(entry: Entry): Boolean {
@@ -185,5 +188,5 @@ class MediaInfoFetcher @Inject constructor(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-private fun <T> Deferred<T>.getCompletedOrNull(): T? = if (isCompleted && !isCancelled) getCompleted() else null
+internal fun <T> Deferred<T>.getCompletedOrNull(): T? = if (isCompleted && !isCancelled) getCompleted() else null
 

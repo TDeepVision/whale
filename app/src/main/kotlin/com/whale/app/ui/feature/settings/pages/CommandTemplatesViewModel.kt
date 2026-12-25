@@ -6,9 +6,11 @@ import com.whale.app.data.db.CommandTemplateDao
 import com.whale.app.data.db.CommandTemplateEntity
 import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.domain.model.AppSettings
+import com.whale.app.ui.components.copy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
@@ -20,18 +22,19 @@ class CommandTemplatesViewModel @Inject constructor(
     private val dao: CommandTemplateDao,
     private val repository: SettingsRepository,
 ) : ViewModel() {
-
     val templates: StateFlow<List<CommandTemplateEntity>> =
         dao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
     val appSettings: StateFlow<AppSettings> =
-        repository.appSettings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), AppSettings())
+        repository.appSettings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), repository.latest.app)
 
     init {
         viewModelScope.launch {
-            if (dao.getAll().isEmpty()) {
-                dao.insert(CommandTemplateEntity(name = "Default", template = "-f bv*+ba/b"))
-            }
+            if (dao.getAll().isEmpty()) dao.insert(CommandTemplateEntity(name = "Default", template = "-f bv*+ba/b"))
+            // Something is always selected, also after the selected template was deleted.
+            combine(dao.observeAll(), repository.appSettings) { templates, app ->
+                templates.firstOrNull()?.id?.takeIf { templates.none { it.id == app.selectedTemplateId } }
+            }.collect { fallback -> if (fallback != null) select(fallback) }
         }
     }
 
@@ -43,27 +46,25 @@ class CommandTemplatesViewModel @Inject constructor(
         viewModelScope.launch { repository.updateAppSettings { it.copy(selectedTemplateId = id) } }
     }
 
-    fun delete(templates: List<CommandTemplateEntity>) {
-        viewModelScope.launch { dao.deleteByIds(templates.map { it.id }) }
+    fun delete(ids: Set<Long>) {
+        viewModelScope.launch { dao.deleteByIds(ids.toList()) }
     }
 
-    /** Inserts a new template or updates an existing one; returns its id. */
-    suspend fun save(template: CommandTemplateEntity): Long =
-        if (template.id == 0L) {
-            dao.insert(template)
-        } else {
-            dao.update(template)
-            template.id
-        }
+    suspend fun find(id: Long): CommandTemplateEntity? = dao.getById(id)
 
-    fun exportToClipboardText(templates: List<CommandTemplateEntity>): String = json.encodeToString(templates)
+    /** Inserts a template without an id and updates any other. */
+    suspend fun save(template: CommandTemplateEntity) {
+        if (template.id == 0L) dao.insert(template) else dao.update(template)
+    }
 
-    /** Imports templates with fresh ids; returns how many were added, or -1 when the text is not JSON. */
-    suspend fun importFromText(text: String): Int {
+    fun encode(templates: List<CommandTemplateEntity>): String = json.encodeToString(templates)
+
+    /** Imports templates with fresh ids; returns how many were added, or null when the text is not a list of templates. */
+    suspend fun importFromText(text: String): Int? {
         val imported = try {
             json.decodeFromString<List<CommandTemplateEntity>>(text)
-        } catch (e: SerializationException) {
-            return -1
+        } catch (_: SerializationException) {
+            return null
         }
         dao.insertAll(imported.map { it.copy(id = 0) })
         return imported.size

@@ -35,6 +35,16 @@ class VideoInfoTest {
     }
 
     @Test
+    fun `subtitles without a url and http thumbnails are accepted`() {
+        val info = decodeMediaInfo(
+            """{"id":"a","thumbnail":"http://e.com/t.jpg","subtitles":{"ar":[{"ext":"vtt"}],"en":[{"name":"English"}]}}""",
+        ) as VideoInfo
+
+        assertEquals(setOf("ar", "en"), info.subtitles.keys)
+        assertEquals("https://e.com/t.jpg", info.thumbnailUrl)
+    }
+
+    @Test
     fun `author falls back from uploader to channel to uploader id`() {
         assertEquals("C", VideoInfo(channel = "C", uploaderId = "U").author)
         assertEquals("U", VideoInfo(uploaderId = "U").author)

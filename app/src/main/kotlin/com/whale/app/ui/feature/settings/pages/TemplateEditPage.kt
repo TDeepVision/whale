@@ -5,79 +5,74 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.data.db.CommandTemplateEntity
+import com.whale.app.ui.components.BackButton
+import com.whale.app.ui.components.monospaceStyle
 import kotlinx.coroutines.launch
 
+/** Edits the template [templateId]; 0 makes a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TemplateEditPage(
-    templateId: Long,
-    onDismissRequest: () -> Unit,
-    viewModel: CommandTemplatesViewModel = hiltViewModel(),
-) {
-    val templates by viewModel.templates.collectAsStateWithLifecycle()
-    val existing = templates.firstOrNull { it.id == templateId }
-    var label by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
-    var template by remember(existing) { mutableStateOf(existing?.template.orEmpty()) }
+fun TemplateEditPage(templateId: Long, onNavigateBack: () -> Unit, viewModel: CommandTemplatesViewModel = hiltViewModel()) {
+    // Saved with the page, so typed text survives a rotation; the stored template is read only once.
+    var loaded by rememberSaveable { mutableStateOf(templateId == 0L) }
+    var savedName by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var command by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(templateId) {
+        if (loaded) return@LaunchedEffect
+        viewModel.find(templateId)?.let {
+            savedName = it.name
+            name = it.name
+            command = it.template
+        }
+        loaded = true
+    }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        when {
-                            templateId == 0L -> stringResource(R.string.pref_new_template)
-                            existing != null -> stringResource(R.string.pref_edit_template, existing.name)
-                            else -> stringResource(R.string.pref_edit)
-                        },
+                        text = if (templateId == 0L) stringResource(R.string.pref_new_template) else stringResource(R.string.pref_edit_template, savedName),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onDismissRequest) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
-                    }
-                },
+                navigationIcon = { BackButton(onNavigateBack) },
                 actions = {
                     TextButton(
-                        modifier = Modifier.padding(end = 8.dp),
-                        enabled = label.isNotBlank(),
+                        enabled = loaded && name.isNotBlank(),
                         onClick = {
                             scope.launch {
-                                val entity = (existing ?: CommandTemplateEntity(id = templateId, name = label, template = template))
-                                    .copy(name = label, template = template)
-                                viewModel.save(entity)
-                                onDismissRequest()
+                                viewModel.save(CommandTemplateEntity(id = templateId, name = name, template = command))
+                                onNavigateBack()
                             }
                         },
                     ) { Text(stringResource(R.string.action_save)) }
@@ -86,24 +81,24 @@ fun TemplateEditPage(
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
                 modifier = Modifier.fillMaxWidth(),
-                value = label,
-                onValueChange = { label = it },
                 label = { Text(stringResource(R.string.pref_template_label)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             )
             OutlinedTextField(
+                value = command,
+                onValueChange = { command = it },
                 modifier = Modifier.fillMaxWidth(),
-                value = template,
-                onValueChange = { template = it },
                 label = { Text(stringResource(R.string.pref_custom_command_template)) },
                 supportingText = { Text(stringResource(R.string.pref_edit_template_desc)) },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                textStyle = monospaceStyle(),
                 minLines = 6,
                 maxLines = 12,
             )

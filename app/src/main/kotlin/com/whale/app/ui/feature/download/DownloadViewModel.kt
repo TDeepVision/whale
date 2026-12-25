@@ -2,26 +2,25 @@ package com.whale.app.ui.feature.download
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.whale.app.core.device.NetworkMonitor
 import com.whale.app.core.download.DirectProbe
 import com.whale.app.core.download.DownloadManager
 import com.whale.app.core.download.DownloadRequest
 import com.whale.app.core.download.DownloadTask
-import com.whale.app.core.device.NetworkMonitor
-import com.whale.app.core.download.FetchedInfo
 import com.whale.app.core.download.MediaInfoFetcher
 import com.whale.app.core.ytdlp.model.Format
 import com.whale.app.core.ytdlp.model.PlaylistInfo
 import com.whale.app.core.ytdlp.model.VideoInfo
 import com.whale.app.data.db.CommandTemplateDao
 import com.whale.app.data.settings.SettingsRepository
+import com.whale.app.data.settings.StoredSettings
 import com.whale.app.domain.model.AppSettings
-import com.whale.app.domain.model.AudioCodecPreference
 import com.whale.app.domain.model.DownloadRequestOptions
 import com.whale.app.domain.model.DownloadSettings
 import com.whale.app.domain.model.FormatSelection
 import com.whale.app.domain.model.UrlInput
 import com.whale.app.domain.model.VideoClip
-import com.whale.app.domain.model.VideoResolutionPreference
+import com.whale.app.ui.components.copy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -81,63 +80,67 @@ class DownloadViewModel @Inject constructor(
     private val probe: DirectProbe,
     private val templateDao: CommandTemplateDao,
 ) : ViewModel() {
-
     private val local = MutableStateFlow(LocalState())
-    private var fetchJob: Job? = null
-    private var prefetchJob: Job? = null
-    private var prefetched: Pair<String, DownloadSettings>? = null
 
-    val uiState: StateFlow<DownloadUiState> = combine(
-        local, repository.downloadSettings, repository.appSettings, manager.tasks,
-    ) { local, settings, app, tasks ->
-        DownloadUiState(
-            url = local.url,
-            isFetching = local.isFetching,
-            sheet = local.sheet,
-            inputError = local.inputError,
-            fetchError = local.fetchError,
-            showMeteredPrompt = local.showMeteredPrompt,
-            isPreparing = local.isPreparing,
-            settings = settings,
-            appSettings = app,
-            currentTask = currentTaskOf(tasks, local.dismissedAtMillis),
-            activeCount = tasks.count { it.state.isActive },
+    /** The work a tap on Download started: probing and looking up the link. */
+    private var startJob: Job? = null
+    private var prefetchJob: Job? = null
+
+    /** The lookup that belongs to the link in the field; no download uses it yet. */
+    private var lookup: Pair<String, DownloadSettings>? = null
+
+    val uiState: StateFlow<DownloadUiState> = combine(local, repository.settings, manager.tasks, ::uiStateOf)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            uiStateOf(local.value, repository.latest, manager.tasks.value),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), DownloadUiState())
+
+    private fun uiStateOf(local: LocalState, stored: StoredSettings, tasks: List<DownloadTask>) = DownloadUiState(
+        url = local.url,
+        isFetching = local.isFetching,
+        sheet = local.sheet,
+        inputError = local.inputError,
+        fetchError = local.fetchError,
+        showMeteredPrompt = local.showMeteredPrompt,
+        isPreparing = local.isPreparing,
+        settings = stored.download,
+        appSettings = stored.app,
+        currentTask = currentTaskOf(tasks, local.dismissedAtMillis),
+        activeCount = tasks.count { it.state.isActive },
+    )
 
     // ---- URL form ------------------------------------------------------------------------------
 
+    /** A new link replaces everything that belonged to the old one, including an open sheet. */
     fun onUrlChange(url: String) {
+        startJob?.cancel()
         local.update { state ->
-            if (state.url != url) {
-                state.copy(url = url, inputError = null, fetchError = null, dismissedAtMillis = System.currentTimeMillis())
-            } else {
-                state.copy(url = url, inputError = null, fetchError = null)
-            }
+            LocalState(
+                url = url,
+                isPreparing = state.isPreparing,
+                dismissedAtMillis = if (state.url != url) System.currentTimeMillis() else state.dismissedAtMillis,
+            )
         }
-        schedulePrefetch(url)
+        schedulePrefetch(UrlInput.normalize(url))
     }
 
     /** Starts the lookup shortly after the link stops changing, hiding most of its waiting time. */
     private fun schedulePrefetch(url: String) {
         prefetchJob?.cancel()
-        prefetched?.let { (previousUrl, settings) -> if (previousUrl != UrlInput.normalize(url)) fetcher.cancel(previousUrl, settings) }
-        val trimmed = UrlInput.normalize(url)
-        if (validate(trimmed) != null) {
-            local.update { it.copy(isPreparing = false) }
-            return
-        }
+        lookup?.let { (previousUrl, settings) -> if (previousUrl != url) fetcher.cancel(previousUrl, settings) }
+        if (validate(url) != null) return
         prefetchJob = viewModelScope.launch {
             delay(PREFETCH_DELAY_MILLIS)
             val app = repository.currentAppSettings()
             if (app.customCommandEnabled || !app.prepareAutomatically) return@launch
             val settings = repository.currentDownloadSettings()
-            prefetched = trimmed to settings
+            lookup = url to settings
             local.update { it.copy(isPreparing = true) }
             try {
                 // The yt-dlp lookup and the direct-file probe run at the same time; a plain file needs no lookup.
-                fetcher.prefetch(trimmed, settings)
-                if (probe.probe(trimmed, settings) != null) fetcher.cancel(trimmed, settings) else fetcher.fetch(trimmed, settings)
+                fetcher.prefetch(url, settings)
+                if (probe.probe(url, settings) != null) fetcher.cancel(url, settings) else fetcher.fetch(url, settings)
             } finally {
                 local.update { it.copy(isPreparing = false) }
             }
@@ -148,208 +151,146 @@ class DownloadViewModel @Inject constructor(
         if (local.value.isFetching) return
         val url = UrlInput.normalize(local.value.url)
         val error = validate(url)
-        if (error != null) {
-            local.update { it.copy(inputError = error) }
-            return
-        }
-        viewModelScope.launch {
-            val settings = repository.currentDownloadSettings()
-            if (!settings.allowCellular && network.isMetered()) {
-                local.update { it.copy(showMeteredPrompt = true) }
-                return@launch
-            }
-            startDownload(url, settings)
-        }
+        if (error != null) local.update { it.copy(inputError = error) } else start(url, askWhenMetered = true)
     }
 
-    fun onMeteredConfirmed() {
-        local.update { it.copy(showMeteredPrompt = false) }
-        val url = UrlInput.normalize(local.value.url)
-        viewModelScope.launch { startDownload(url, repository.currentDownloadSettings()) }
-    }
+    fun onMeteredConfirmed() = start(UrlInput.normalize(local.value.url), askWhenMetered = false)
 
     fun onMeteredDismissed() = local.update { it.copy(showMeteredPrompt = false) }
 
-    private suspend fun startDownload(url: String, settings: DownloadSettings) {
+    /** Marks the form busy before anything else, so a double tap cannot start the same download twice. */
+    private fun startWork(block: suspend () -> Unit) {
+        local.update { it.copy(isFetching = true, fetchError = null, showMeteredPrompt = false, sheet = Sheet.None) }
+        startJob?.cancel()
+        startJob = viewModelScope.launch { block() }
+    }
+
+    private fun start(url: String, askWhenMetered: Boolean) = startWork {
+        val settings = repository.currentDownloadSettings()
         val app = repository.currentAppSettings()
-        if (app.customCommandEnabled) {
-            enqueueCustomCommand(url, settings, app)
-            return
+        when {
+            askWhenMetered && !settings.allowCellular && network.isMetered() ->
+                local.update { it.copy(isFetching = false, showMeteredPrompt = true) }
+            app.customCommandEnabled -> enqueue(customCommandRequest(url, settings, app))
+            else -> startWithYtDlpOrEngine(url, settings, app)
         }
-        local.update { it.copy(isFetching = true, fetchError = null) }
+    }
+
+    private suspend fun startWithYtDlpOrEngine(url: String, settings: DownloadSettings, app: AppSettings) {
+        // The configure sheet may still change the settings, so it is too early to look the link up for it.
+        if (!app.configureBeforeDownload) {
+            lookup = url to settings
+            fetcher.prefetch(url, settings)
+        }
         val direct = probe.probe(url, settings)
         when (downloadPath(direct != null, app.configureBeforeDownload, app.formatSelection, settings.downloadPlaylist)) {
-            DownloadPath.Direct -> direct?.let { file ->
+            DownloadPath.Direct -> {
                 fetcher.cancel(url, settings)
-                manager.enqueue(DownloadRequest(url, settings, direct = file, titleHint = file.fileName))
-                local.update { it.copy(isFetching = false, url = "") }
+                enqueue(DownloadRequest(url, settings, direct = direct, titleHint = direct?.fileName))
             }
             DownloadPath.Configure -> local.update { it.copy(isFetching = false, sheet = Sheet.Configure) }
-            DownloadPath.Quick -> {
-                local.update { it.copy(isFetching = false) }
-                enqueueQuick(url, settings)
-            }
-            DownloadPath.Lookup -> fetchThenShow(url, settings)
+            DownloadPath.Quick -> enqueue(DownloadRequest(url, settings))
+            DownloadPath.Lookup -> showChoices(url, settings)
         }
     }
 
-    private fun enqueueQuick(url: String, settings: DownloadSettings) {
-        manager.enqueue(DownloadRequest(url, settings))
-        local.update { it.copy(url = "") }
-    }
-
-    private suspend fun enqueueCustomCommand(url: String, settings: DownloadSettings, app: AppSettings) {
+    private suspend fun customCommandRequest(url: String, settings: DownloadSettings, app: AppSettings): DownloadRequest {
         val template = templateDao.getById(app.selectedTemplateId) ?: templateDao.getAll().firstOrNull()
-        manager.enqueue(
-            DownloadRequest(
-                url = url,
-                settings = settings,
-                options = DownloadRequestOptions(commandTemplate = template?.template.orEmpty()),
-                titleHint = url,
-            ),
-        )
-        local.update { it.copy(isFetching = false, url = "") }
+        return DownloadRequest(url, settings, DownloadRequestOptions(commandTemplate = template?.template.orEmpty()), titleHint = url)
     }
 
-    private fun fetchThenShow(url: String, settings: DownloadSettings) {
-        fetchJob?.cancel()
-        local.update { it.copy(isFetching = true, fetchError = null) }
-        fetchJob = viewModelScope.launch {
-            val app = repository.currentAppSettings()
-            if (app.customCommandEnabled) {
-                enqueueCustomCommand(url, settings, app)
-                return@launch
-            }
-            fetcher.prefetch(url, settings)
-            val direct = probe.probe(url, settings)
-            if (direct != null) {
-                // A plain file has no formats to pick: download it right away.
-                fetcher.cancel(url, settings)
-                manager.enqueue(DownloadRequest(url, settings, direct = direct, titleHint = direct.fileName))
-                local.update { it.copy(isFetching = false, url = "") }
-                return@launch
-            }
-            fetcher.fetch(url, settings)
-                .onSuccess { fetched ->
-                    local.update { it.copy(isFetching = false, sheet = sheetFor(url, fetched)) }
+    /** Looks the link up, then opens the format page or the playlist sheet. */
+    private suspend fun showChoices(url: String, settings: DownloadSettings) {
+        lookup = url to settings
+        fetcher.fetch(url, settings)
+            .onSuccess { fetched ->
+                val sheet = when (val info = fetched.info) {
+                    is PlaylistInfo -> Sheet.Playlist(url, info, selected = emptySet())
+                    is VideoInfo -> Sheet.Formats(info, fetched.jsonPath, FormatSelection())
                 }
-                .onFailure { error ->
-                    local.update { it.copy(isFetching = false, fetchError = error.message ?: error.toString()) }
-                }
-        }
+                local.update { it.copy(isFetching = false, sheet = sheet) }
+            }
+            .onFailure { error -> local.update { it.copy(isFetching = false, fetchError = error.message ?: error.toString()) } }
     }
 
-    private fun sheetFor(url: String, fetched: FetchedInfo): Sheet = when (val info = fetched.info) {
-        is PlaylistInfo -> Sheet.Playlist(url, info, selected = emptySet())
-        is VideoInfo -> Sheet.Formats(info, fetched.jsonPath, FormatSelection())
+    /** Hands the link over to the queue and empties the form. The downloads now own its lookup. */
+    private fun enqueue(vararg requests: DownloadRequest) {
+        prefetchJob?.cancel()
+        lookup = null
+        requests.forEach(manager::enqueue)
+        local.update { it.copy(url = "", isFetching = false) }
     }
 
     fun dismissSheet() {
-        fetchJob?.cancel()
+        startJob?.cancel()
         local.update { it.copy(sheet = Sheet.None, isFetching = false) }
     }
 
-    fun clearFetchError() = local.update { it.copy(fetchError = null) }
+    fun cancel(taskId: String) = manager.cancel(taskId)
 
-    // ---- configure sheet ----
+    // ---- configure sheet -----------------------------------------------------------------------
+
+    fun updateSettings(transform: (DownloadSettings) -> DownloadSettings) {
+        viewModelScope.launch { repository.updateDownloadSettings(transform) }
+    }
 
     /** Starts the download from the configure sheet; [custom] is remembered as the default choice. */
     fun onConfigureConfirmed(custom: Boolean) {
-        local.update { it.copy(sheet = Sheet.None) }
-        viewModelScope.launch {
+        if (local.value.sheet != Sheet.Configure) return
+        val url = UrlInput.normalize(local.value.url)
+        startWork {
             repository.updateAppSettings { it.copy(formatSelection = custom) }
-            val url = UrlInput.normalize(local.value.url)
             val settings = repository.currentDownloadSettings()
-            when (downloadPath(isDirect = false, configureFirst = false, custom = custom, playlist = settings.downloadPlaylist)) {
-                DownloadPath.Lookup -> fetchThenShow(url, settings)
-                else -> enqueueQuick(url, settings)
-            }
+            if (custom || settings.downloadPlaylist) showChoices(url, settings) else enqueue(DownloadRequest(url, settings))
         }
     }
 
-    // ---- format sheet --------------------------------------------------------------------------
+    // ---- format page ---------------------------------------------------------------------------
 
-    fun onFormatToggled(format: Format) = local.update { state ->
-        val sheet = state.sheet as? Sheet.Formats ?: return@update state
-        val selection = sheet.selection.toggle(format, multiAudio = uiState.value.appSettings.mergeAudioStream)
-        state.copy(sheet = sheet.copy(selection = selection))
+    private inline fun <reified T : Sheet> updateSheet(transform: (T) -> T) = local.update { state ->
+        val sheet = state.sheet as? T ?: return@update state
+        state.copy(sheet = transform(sheet))
     }
 
-    fun onSuggestedSelected() = local.update { state ->
-        val sheet = state.sheet as? Sheet.Formats ?: return@update state
-        state.copy(sheet = sheet.copy(selection = FormatSelection()))
-    }
+    fun onFormatToggled(format: Format) =
+        updateSheet<Sheet.Formats> { it.copy(selection = it.selection.toggle(format, multiAudio = repository.latest.app.mergeAudioStream)) }
 
-    fun onClipChanged(clip: VideoClip?) = local.update { state ->
-        val sheet = state.sheet as? Sheet.Formats ?: return@update state
-        state.copy(sheet = sheet.copy(clip = clip))
-    }
+    fun onSuggestedSelected() = updateSheet<Sheet.Formats> { it.copy(selection = FormatSelection()) }
 
-    fun onSubtitleToggled(code: String) = local.update { state ->
-        val sheet = state.sheet as? Sheet.Formats ?: return@update state
-        val next = if (code in sheet.subtitles) sheet.subtitles - code else sheet.subtitles + code
-        state.copy(sheet = sheet.copy(subtitles = next))
-    }
+    fun onClipChanged(clip: VideoClip?) = updateSheet<Sheet.Formats> { it.copy(clip = clip) }
+
+    fun onSubtitleToggled(code: String) =
+        updateSheet<Sheet.Formats> { it.copy(subtitles = if (code in it.subtitles) it.subtitles - code else it.subtitles + code) }
 
     fun onFormatsConfirmed() {
         val sheet = local.value.sheet as? Sheet.Formats ?: return
-        viewModelScope.launch {
-            val settings = repository.currentDownloadSettings()
-            val app = repository.currentAppSettings()
-            manager.enqueue(formatsRequest(UrlInput.normalize(local.value.url), settings, app, sheet))
-            local.update { it.copy(url = "", sheet = Sheet.None) }
-        }
+        val url = UrlInput.normalize(local.value.url)
+        startWork { enqueue(formatsRequest(url, repository.currentDownloadSettings(), repository.currentAppSettings(), sheet)) }
     }
 
     // ---- playlist sheet ------------------------------------------------------------------------
 
-    fun onPlaylistItemToggled(position: Int) = local.update { state ->
-        val sheet = state.sheet as? Sheet.Playlist ?: return@update state
-        val next = if (position in sheet.selected) sheet.selected - position else sheet.selected + position
-        state.copy(sheet = sheet.copy(selected = next))
-    }
+    fun onPlaylistItemToggled(position: Int) =
+        updateSheet<Sheet.Playlist> { it.copy(selected = if (position in it.selected) it.selected - position else it.selected + position) }
 
-    fun onPlaylistSelectAll(select: Boolean) = local.update { state ->
-        val sheet = state.sheet as? Sheet.Playlist ?: return@update state
-        val all = sheet.info.entries.orEmpty().indices.map { it + 1 }.toSet()
-        state.copy(sheet = sheet.copy(selected = if (select) all else emptySet()))
-    }
+    fun onPlaylistSelectAll(select: Boolean) =
+        updateSheet<Sheet.Playlist> { it.copy(selected = if (select) (1..it.info.entries.orEmpty().size).toSet() else emptySet()) }
 
     fun onPlaylistConfirmed() {
         val sheet = local.value.sheet as? Sheet.Playlist ?: return
-        viewModelScope.launch {
+        startWork {
             val settings = repository.currentDownloadSettings().copy(downloadPlaylist = true)
-            val entries = sheet.info.entries.orEmpty()
-            sheet.selected.sorted().forEach { position ->
-                manager.enqueue(
-                    DownloadRequest(
-                        url = sheet.url,
-                        settings = settings,
-                        options = DownloadRequestOptions(playlistUrl = sheet.url, playlistItem = position),
-                        titleHint = entries.getOrNull(position - 1)?.title,
-                    ),
+            val requests = sheet.selected.sorted().map { position ->
+                DownloadRequest(
+                    url = sheet.url,
+                    settings = settings,
+                    options = DownloadRequestOptions(playlistUrl = sheet.url, playlistItem = position),
+                    titleHint = sheet.info.entries.orEmpty().getOrNull(position - 1)?.title,
                 )
             }
-            local.update { it.copy(url = "", sheet = Sheet.None) }
+            enqueue(*requests.toTypedArray())
         }
     }
-
-    // ---- quick toggles -------------------------------------------------------------------------
-
-    fun setExtractAudio(value: Boolean) = update { it.copy(extractAudio = value) }
-    fun setDownloadPlaylist(value: Boolean) = update { it.copy(downloadPlaylist = value) }
-    fun setDownloadSubtitle(value: Boolean) = update { it.copy(downloadSubtitle = value) }
-    fun setCreateThumbnail(value: Boolean) = update { it.copy(createThumbnail = value) }
-    fun setVideoResolution(value: VideoResolutionPreference) = update { it.copy(videoResolution = value) }
-    fun setAudioCodec(value: AudioCodecPreference) = update { it.copy(audioCodec = value) }
-
-    private fun update(transform: (DownloadSettings) -> DownloadSettings) {
-        viewModelScope.launch { repository.updateDownloadSettings(transform) }
-    }
-
-    // ---- task actions --------------------------------------------------------------------------
-
-    fun cancel(taskId: String) = manager.cancel(taskId)
 
     private fun validate(url: String): InputError? = when {
         url.isEmpty() -> InputError.Empty
@@ -368,15 +309,8 @@ class DownloadViewModel @Inject constructor(
         val dismissedAtMillis: Long = 0L,
     )
 
-    companion object {
-        private const val STOP_TIMEOUT_MILLIS = 5_000L
-        private const val PREFETCH_DELAY_MILLIS = 700L
+    private companion object {
+        const val STOP_TIMEOUT_MILLIS = 5_000L
+        const val PREFETCH_DELAY_MILLIS = 700L
     }
 }
-
-
-
-
-
-
-

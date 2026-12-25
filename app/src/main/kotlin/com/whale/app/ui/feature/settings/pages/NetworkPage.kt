@@ -1,10 +1,7 @@
 // Adapted from Seal (GPL-3.0), https://github.com/JunkFood02/Seal
 package com.whale.app.ui.feature.settings.pages
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
@@ -15,15 +12,12 @@ import androidx.compose.material.icons.outlined.SignalCellular4Bar
 import androidx.compose.material.icons.outlined.SignalCellularConnectedNoInternet4Bar
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,193 +26,101 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.whale.app.R
 import com.whale.app.domain.model.DownloadSettings
-import com.whale.app.ui.feature.settings.SettingsPageScaffold
+import com.whale.app.ui.components.ActionDialog
+import com.whale.app.ui.components.SingleChoiceDialog
+import com.whale.app.ui.components.TextInputDialog
+import com.whale.app.ui.components.copy
 import com.whale.app.ui.feature.settings.SettingsViewModel
-import com.whale.app.ui.feature.settings.components.PreferenceInfo
-import com.whale.app.ui.feature.settings.components.PreferenceItem
-import com.whale.app.ui.feature.settings.components.PreferenceSubtitle
-import com.whale.app.ui.feature.settings.components.PreferenceSwitch
-import com.whale.app.ui.feature.settings.components.PreferenceSwitchWithDivider
-import com.whale.app.ui.feature.settings.components.SingleChoiceDialog
-import com.whale.app.ui.feature.settings.components.TextInputDialog
+import com.whale.app.ui.feature.settings.components.SettingsPage
+import com.whale.app.ui.feature.settings.components.info
+import com.whale.app.ui.feature.settings.components.preference
+import com.whale.app.ui.feature.settings.components.splitSwitch
+import com.whale.app.ui.feature.settings.components.subtitle
+import com.whale.app.ui.feature.settings.components.switch
 
-private val concurrentOptions = listOf(
-    1 to R.string.concurrent_1,
-    8 to R.string.concurrent_8,
-    16 to R.string.concurrent_16,
-    32 to R.string.concurrent_32,
-)
+private enum class NetworkDialog { RateLimit, Proxy, Concurrent }
+
+private val concurrentOptions =
+    listOf(1 to R.string.concurrent_1, 8 to R.string.concurrent_8, 16 to R.string.concurrent_16, 32 to R.string.concurrent_32)
 
 @Composable
-fun NetworkPage(
-    onNavigateBack: () -> Unit,
-    onOpenCookies: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
+fun NetworkPage(onNavigateBack: () -> Unit, onOpenCookies: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val d = state.download
-    val a = state.app
+    var dialog by rememberSaveable { mutableStateOf<NetworkDialog?>(null) }
+    val close = { dialog = null }
 
-    var showRateLimit by remember { mutableStateOf(false) }
-    var showProxy by remember { mutableStateOf(false) }
-    var showConcurrent by remember { mutableStateOf(false) }
-    val invalidInput = stringResource(R.string.pref_invalid_input)
-
-    SettingsPageScaffold(stringResource(R.string.pref_network), onNavigateBack) {
-        if (a.customCommandEnabled) {
-            item { PreferenceInfo(text = stringResource(R.string.pref_custom_command_enabled_hint)) }
+    SettingsPage(R.string.pref_network, onNavigateBack) {
+        if (state.app.customCommandEnabled) info(R.string.pref_custom_command_enabled_hint)
+        subtitle(R.string.pref_general)
+        splitSwitch(R.string.pref_rate_limit, R.string.pref_rate_limit_desc, Icons.Outlined.Speed, d.rateLimit, onClick = { dialog = NetworkDialog.RateLimit }) {
+            viewModel.updateDownload { it.copy(rateLimit = !it.rateLimit) }
         }
-        item { PreferenceSubtitle(stringResource(R.string.pref_general)) }
-        item {
-            PreferenceSwitchWithDivider(
+        switch(
+            title = R.string.pref_download_with_cellular,
+            description = R.string.pref_download_with_cellular_desc,
+            icon = if (d.allowCellular) Icons.Outlined.SignalCellular4Bar else Icons.Outlined.SignalCellularConnectedNoInternet4Bar,
+            checked = d.allowCellular,
+        ) { viewModel.updateDownload { it.copy(allowCellular = !it.allowCellular) } }
+
+        subtitle(R.string.pref_advanced_settings)
+        switch(R.string.pref_aria2, R.string.pref_aria2_desc, Icons.Outlined.Bolt, d.useAria2c) {
+            viewModel.updateDownload { it.copy(useAria2c = !it.useAria2c) }
+        }
+        splitSwitch(R.string.pref_proxy, R.string.pref_proxy_desc, Icons.Outlined.VpnKey, d.useProxy, onClick = { dialog = NetworkDialog.Proxy }) {
+            viewModel.updateDownload { it.copy(useProxy = !it.useProxy) }
+        }
+        preference(R.string.pref_concurrent_download, R.string.pref_concurrent_download_desc, Icons.Outlined.OfflineBolt, enabled = !d.useAria2c) {
+            dialog = NetworkDialog.Concurrent
+        }
+        switch(R.string.pref_force_ipv4, R.string.pref_force_ipv4_desc, Icons.Outlined.SettingsEthernet, d.forceIpv4) {
+            viewModel.updateDownload { it.copy(forceIpv4 = !it.forceIpv4) }
+        }
+        preference(R.string.pref_cookies, R.string.pref_cookies_desc, Icons.Outlined.Cookie, onClick = onOpenCookies)
+    }
+
+    when (dialog) {
+        NetworkDialog.RateLimit -> {
+            val invalid = stringResource(R.string.pref_invalid_input)
+            TextInputDialog(
                 title = stringResource(R.string.pref_rate_limit),
-                description = stringResource(R.string.pref_rate_limit_desc),
                 icon = Icons.Outlined.Speed,
-                isChecked = d.rateLimit,
-                onClick = { showRateLimit = true },
-                onChecked = { viewModel.updateDownload { it.copy(rateLimit = !it.rateLimit) } },
-            )
+                initial = d.maxDownloadRateKbps,
+                onDismiss = close,
+                label = "KB/s",
+                placeholder = DownloadSettings.DEFAULT_MAX_RATE_KBPS,
+                validate = { input -> invalid.takeUnless { input.all(Char::isDigit) && (input.toIntOrNull() ?: 0) > 0 } },
+            ) { value -> viewModel.updateDownload { it.copy(maxDownloadRateKbps = value) } }
         }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_download_with_cellular),
-                description = stringResource(R.string.pref_download_with_cellular_desc),
-                icon = if (d.allowCellular) {
-                    Icons.Outlined.SignalCellular4Bar
-                } else {
-                    Icons.Outlined.SignalCellularConnectedNoInternet4Bar
-                },
-                isChecked = d.allowCellular,
-                onClick = { viewModel.updateDownload { it.copy(allowCellular = !it.allowCellular) } },
-            )
+        NetworkDialog.Proxy -> ProxyDialog(d.proxyUrl, d.userAgent, close) { url, agent ->
+            viewModel.updateDownload { it.copy(proxyUrl = url, userAgent = agent) }
         }
-
-        item { PreferenceSubtitle(stringResource(R.string.pref_advanced_settings)) }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_aria2),
-                description = stringResource(R.string.pref_aria2_desc),
-                icon = Icons.Outlined.Bolt,
-                isChecked = d.useAria2c,
-                onClick = { viewModel.updateDownload { it.copy(useAria2c = !it.useAria2c) } },
-            )
+        NetworkDialog.Concurrent -> SingleChoiceDialog(R.string.pref_concurrent_download, d.concurrentFragments, concurrentOptions, close, Icons.Outlined.OfflineBolt) { value ->
+            viewModel.updateDownload { it.copy(concurrentFragments = value) }
         }
-        item {
-            PreferenceSwitchWithDivider(
-                title = stringResource(R.string.pref_proxy),
-                description = stringResource(R.string.pref_proxy_desc),
-                icon = Icons.Outlined.VpnKey,
-                isChecked = d.useProxy,
-                onClick = { showProxy = true },
-                onChecked = { viewModel.updateDownload { it.copy(useProxy = !it.useProxy) } },
-            )
-        }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_concurrent_download),
-                description = stringResource(R.string.pref_concurrent_download_desc),
-                icon = Icons.Outlined.OfflineBolt,
-                enabled = !d.useAria2c,
-                onClick = { showConcurrent = true },
-            )
-        }
-        item {
-            PreferenceSwitch(
-                title = stringResource(R.string.pref_force_ipv4),
-                description = stringResource(R.string.pref_force_ipv4_desc),
-                icon = Icons.Outlined.SettingsEthernet,
-                isChecked = d.forceIpv4,
-                onClick = { viewModel.updateDownload { it.copy(forceIpv4 = !it.forceIpv4) } },
-            )
-        }
-        item {
-            PreferenceItem(
-                title = stringResource(R.string.pref_cookies),
-                description = stringResource(R.string.pref_cookies_desc),
-                icon = Icons.Outlined.Cookie,
-                onClick = onOpenCookies,
-            )
-        }
-    }
-
-    if (showRateLimit) {
-        TextInputDialog(
-            title = stringResource(R.string.pref_rate_limit),
-            icon = Icons.Outlined.Speed,
-            initial = d.maxDownloadRateKbps,
-            label = "KB/s",
-            placeholder = DownloadSettings.DEFAULT_MAX_RATE_KBPS,
-            validate = { input ->
-                if (input.isNotEmpty() && input.all(Char::isDigit) && (input.toIntOrNull() ?: 0) > 0) null else invalidInput
-            },
-            onConfirm = { value -> viewModel.updateDownload { it.copy(maxDownloadRateKbps = value) } },
-            onDismiss = { showRateLimit = false },
-        )
-    }
-    if (showProxy) {
-        ProxyDialog(
-            proxyUrl = d.proxyUrl,
-            userAgent = d.userAgent,
-            onConfirm = { url, agent ->
-                viewModel.updateDownload { it.copy(proxyUrl = url, userAgent = agent) }
-            },
-            onDismiss = { showProxy = false },
-        )
-    }
-    if (showConcurrent) {
-        SingleChoiceDialog(
-            title = stringResource(R.string.pref_concurrent_download),
-            icon = Icons.Outlined.OfflineBolt,
-            current = d.concurrentFragments,
-            options = concurrentOptions.map { (value, label) -> value to stringResource(label) },
-            onSelect = { value -> viewModel.updateDownload { it.copy(concurrentFragments = value) } },
-            onDismiss = { showConcurrent = false },
-        )
+        null -> Unit
     }
 }
 
 @Composable
-private fun ProxyDialog(
-    proxyUrl: String,
-    userAgent: String,
-    onConfirm: (String, String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var draftUrl by remember(proxyUrl) { mutableStateOf(proxyUrl) }
-    var draftAgent by remember(userAgent) { mutableStateOf(userAgent) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.VpnKey, null) },
-        title = { Text(stringResource(R.string.pref_proxy)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = draftUrl,
-                    onValueChange = { draftUrl = it },
-                    label = { Text(stringResource(R.string.pref_proxy)) },
-                    placeholder = { Text("socks5://127.0.0.1:1080") },
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = draftAgent,
-                    onValueChange = { draftAgent = it },
-                    label = { Text(stringResource(R.string.setting_user_agent)) },
-                    placeholder = { Text(stringResource(R.string.option_default)) },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(draftUrl, draftAgent)
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+private fun ProxyDialog(proxyUrl: String, userAgent: String, onDismiss: () -> Unit, onConfirm: (url: String, userAgent: String) -> Unit) {
+    var url by rememberSaveable { mutableStateOf(proxyUrl) }
+    var agent by rememberSaveable { mutableStateOf(userAgent) }
+    ActionDialog(stringResource(R.string.pref_proxy), onDismiss, Icons.Outlined.VpnKey, R.string.action_save, onConfirm = { onConfirm(url.trim(), agent.trim()) }) {
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text(stringResource(R.string.pref_proxy)) },
+            placeholder = { Text("socks5://127.0.0.1:1080") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        )
+        OutlinedTextField(
+            value = agent,
+            onValueChange = { agent = it },
+            label = { Text(stringResource(R.string.setting_user_agent)) },
+            placeholder = { Text(stringResource(R.string.option_default)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

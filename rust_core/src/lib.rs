@@ -91,6 +91,11 @@ impl EngineError {
             _ => false,
         }
     }
+
+    /// The server refuses more connections for now; nginx answers 503 for that by default.
+    fn is_throttled(&self) -> bool {
+        matches!(self, Self::Http { status: 429 | 503 })
+    }
 }
 
 impl From<reqwest::Error> for EngineError {

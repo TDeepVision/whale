@@ -33,4 +33,3 @@ fun formatDuration(totalSeconds: Int?, locale: Locale = Locale.getDefault()): St
     val seconds = totalSeconds % 60
     return if (hours > 0) "%d:%02d:%02d".format(locale, hours, minutes, seconds) else "%d:%02d".format(locale, minutes, seconds)
 }
-

@@ -116,8 +116,6 @@ data class DownloadSettings(
     val sdCardUri: String = "",
     /** SAF tree used by custom commands; empty means the video folder. */
     val customCommandFolderUri: String = "",
-    /** 1 = [OutputTemplates.DEFAULT], 2 = [OutputTemplates.WITH_ID], 3 = custom. */
-    val outputTemplateKind: Int = 1,
 ) {
     companion object {
         const val DEFAULT_SUBTITLE_LANGUAGE = "en.*,.*-orig"

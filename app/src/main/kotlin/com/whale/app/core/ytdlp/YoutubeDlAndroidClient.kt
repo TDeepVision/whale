@@ -94,27 +94,22 @@ class YoutubeDlAndroidClient @Inject constructor(
 
     override suspend fun update(channel: YtDlpChannel): Result<YtDlpUpdateResult> = withContext(io) {
         initialize().mapCatching {
-            updateLock.lock()
-            try {
+            updateLock.withLock {
                 while (runningProcesses.get() > 0) delay(UPDATE_POLL_MILLIS)
                 applyUpdate(channel)
-            } finally {
-                updateLock.unlock()
             }
         }.onFailure { rethrowIfCancelled(it) }
     }
 
     private fun applyUpdate(channel: YtDlpChannel): YtDlpUpdateResult {
-        run {
-            val target = when (channel) {
-                YtDlpChannel.Stable -> YoutubeDL.UpdateChannel.STABLE
-                YtDlpChannel.Nightly -> YoutubeDL.UpdateChannel.NIGHTLY
-                YtDlpChannel.Master -> YoutubeDL.UpdateChannel.MASTER
-            }
-            return when (YoutubeDL.getInstance().updateYoutubeDL(context, target)) {
-                YoutubeDL.UpdateStatus.DONE -> YtDlpUpdateResult.Updated(version())
-                else -> YtDlpUpdateResult.AlreadyUpToDate
-            }
+        val target = when (channel) {
+            YtDlpChannel.Stable -> YoutubeDL.UpdateChannel.STABLE
+            YtDlpChannel.Nightly -> YoutubeDL.UpdateChannel.NIGHTLY
+            YtDlpChannel.Master -> YoutubeDL.UpdateChannel.MASTER
+        }
+        return when (YoutubeDL.getInstance().updateYoutubeDL(context, target)) {
+            YoutubeDL.UpdateStatus.DONE -> YtDlpUpdateResult.Updated(version())
+            else -> YtDlpUpdateResult.AlreadyUpToDate
         }
     }
 
@@ -130,8 +125,8 @@ class YoutubeDlAndroidClient @Inject constructor(
         onProgress: ((Float, String) -> Unit)?,
     ): Result<String> = withContext(io) {
         initialize().onFailure { return@withContext Result.failure(it) }
-        updateLock.withLock { } // wait here while yt-dlp is being updated
-        runningProcesses.incrementAndGet()
+        // Waits here while yt-dlp is being updated; counted under the lock so an update cannot start in between.
+        updateLock.withLock { runningProcesses.incrementAndGet() }
         try {
         val isInfo = processId.startsWith("info-")
         // Debug builds ask yt-dlp for verbose output on lookups so the timing log shows each phase.

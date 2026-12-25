@@ -4,54 +4,60 @@ import android.os.SystemClock
 import com.whale.app.core.download.DownloadManager
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
+import com.whale.app.data.settings.SettingsRepository
 import com.whale.app.di.ApplicationScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
 
-/** Mirrors the download queue into notifications, skipping updates that would look identical. */
+/**
+ * Mirrors the download queue into notifications, skipping updates that would look identical. The "Notifications"
+ * setting turns these off; the foreground service keeps its own notification, which Android requires.
+ */
 @Singleton
 class NotificationObserver @Inject constructor(
     private val manager: DownloadManager,
     private val notifications: DownloadNotifications,
+    private val settings: SettingsRepository,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
-    private val shown = HashMap<String, Any>()
-    private val runningShownAt = HashMap<String, Long>()
+    /** What was last shown for a task: its state, or only the percentage while it runs. */
+    private class Shown(val key: Any, val atMillis: Long)
+
+    private val shown = HashMap<String, Shown>()
+    private var wasEnabled = true
 
     fun start() {
         scope.launch {
-            manager.tasks.collect { tasks ->
-                val ids = tasks.mapTo(HashSet()) { it.id }
-                (shown.keys - ids).toList().forEach { gone ->
-                    notifications.clear(gone)
-                    shown.remove(gone)
-                    runningShownAt.remove(gone)
-                }
-                tasks.forEach(::update)
-            }
+            val enabled = settings.appSettings.map { it.notificationsEnabled }.distinctUntilChanged()
+            combine(manager.tasks, enabled, ::Pair).collect { (tasks, enabled) -> update(tasks, enabled) }
         }
     }
 
-    private fun update(task: DownloadTask) {
+    private fun update(tasks: List<DownloadTask>, enabled: Boolean) {
+        val gone = if (wasEnabled && !enabled) shown.keys.toSet() else shown.keys - tasks.mapTo(HashSet()) { it.id }
+        gone.forEach(notifications::clear)
+        shown.keys.retainAll(tasks.mapTo(HashSet()) { it.id })
+        wasEnabled = enabled
+        // Changes are tracked while off too, so turning notifications on does not announce old results.
+        tasks.filter(::changed).forEach { if (enabled) notifications.show(it) }
+    }
+
+    private fun changed(task: DownloadTask): Boolean {
         val state = task.state
-        val key: Any = when (state) {
-            // One update per percent, at most once a second: the text line (speed, ETA) changes constantly and would flood the shade.
-            is DownloadState.Running -> state.percent.roundToInt()
-            else -> state
-        }
+        // One update per percent, at most once a second: the text line (speed, ETA) changes constantly and would flood the shade.
+        val key: Any = if (state is DownloadState.Running) state.percent.roundToInt() else state
         val previous = shown[task.id]
-        if (previous == key) return
-        if (state is DownloadState.Running && previous is Int) {
-            val shownAt = runningShownAt[task.id]
-            if (shownAt != null && SystemClock.elapsedRealtime() - shownAt < MIN_RUNNING_INTERVAL_MILLIS) return
-        }
-        shown[task.id] = key
-        if (state is DownloadState.Running) runningShownAt[task.id] = SystemClock.elapsedRealtime()
-        notifications.show(task)
+        val now = SystemClock.elapsedRealtime()
+        if (previous?.key == key) return false
+        if (key is Int && previous?.key is Int && now - previous.atMillis < MIN_RUNNING_INTERVAL_MILLIS) return false
+        shown[task.id] = Shown(key, now)
+        return true
     }
 
     private companion object {
@@ -59,4 +65,3 @@ class NotificationObserver @Inject constructor(
         const val MIN_RUNNING_INTERVAL_MILLIS = 1_000L
     }
 }
-

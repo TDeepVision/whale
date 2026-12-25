@@ -1,16 +1,13 @@
 package com.whale.app.ui.feature.download
 
-import androidx.compose.foundation.background
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -26,21 +23,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.whale.app.R
-import com.whale.app.ui.util.byContentDirection
 import com.whale.app.core.download.DownloadState
 import com.whale.app.core.download.DownloadTask
-import com.whale.app.core.download.FailureKind
-import com.whale.app.ui.util.rememberSizeFormatter
+import com.whale.app.ui.components.Thumbnail
 import com.whale.app.ui.util.ProgressText
 import com.whale.app.ui.util.formatDuration
 import com.whale.app.ui.util.isolateLtr
+import com.whale.app.ui.util.rememberSizeFormatter
 
 @Composable
 fun TaskCard(
@@ -54,64 +49,49 @@ fun TaskCard(
     modifier: Modifier = Modifier,
     showThumbnail: Boolean = true,
 ) {
-    val state = task.state
-    val canOpen = state is DownloadState.Completed
+    val size = rememberSizeFormatter()(task.sizeBytes)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(enabled = canOpen, onClick = onOpen)
-            .padding(12.dp),
+        modifier.fillMaxWidth().clickable(enabled = task.state is DownloadState.Completed, onClick = onOpen).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showThumbnail) Thumbnail(task)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = task.title,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleSmall.byContentDirection(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val formatSize = rememberSizeFormatter()
-            val subtitle = listOf(formatSize(task.sizeBytes), task.author).filter { it.isNotEmpty() }.joinToString(" • ")
-            if (subtitle.isNotEmpty()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            StateLine(state)
+        if (showThumbnail) Thumbnail(task.thumbnailUrl, Modifier.width(96.dp), badge = formatDuration(task.durationSeconds))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(task.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val subtitle = listOf(size, task.author).filter { it.isNotEmpty() }.joinToString(" • ")
+            if (subtitle.isNotEmpty()) StatusText(subtitle, maxLines = 1)
+            StateLine(task.state)
         }
-        Actions(state, isDirect = task.request.direct != null, onCancel, onPause, onRetry, onRemove, onCopyError)
+        Column {
+            when (val state = task.state) {
+                DownloadState.Queued, DownloadState.FetchingInfo -> Action(Icons.Outlined.Close, R.string.task_cancel, onCancel)
+                is DownloadState.Running -> {
+                    // Only the Rust engine can stop and carry on later.
+                    if (task.request.direct != null) Action(Icons.Outlined.Pause, R.string.task_pause, onPause)
+                    Action(Icons.Outlined.Close, R.string.task_cancel, onCancel)
+                }
+                is DownloadState.Failed -> {
+                    Action(Icons.Outlined.Refresh, R.string.task_retry, onRetry)
+                    Action(Icons.Outlined.ContentCopy, R.string.task_copy_error) { onCopyError(state.report) }
+                    Action(Icons.Outlined.Delete, R.string.task_remove, onRemove)
+                }
+                is DownloadState.Paused -> {
+                    Action(Icons.Outlined.PlayArrow, R.string.task_resume, onRetry)
+                    Action(Icons.Outlined.Delete, R.string.task_remove, onRemove)
+                }
+                DownloadState.Canceled -> {
+                    Action(Icons.Outlined.Refresh, R.string.task_retry, onRetry)
+                    Action(Icons.Outlined.Delete, R.string.task_remove, onRemove)
+                }
+                is DownloadState.Completed -> Action(Icons.Outlined.Close, R.string.task_remove, onRemove)
+            }
+        }
     }
 }
 
 @Composable
-private fun Thumbnail(task: DownloadTask) {
-    Box(modifier = Modifier.size(width = 96.dp, height = 54.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        AsyncImage(
-            model = task.thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        formatDuration(task.durationSeconds).takeIf { it.isNotEmpty() }?.let { duration ->
-            Text(
-                text = duration,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp),
-            )
-        }
-    }
+private fun Action(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit) {
+    IconButton(onClick) { Icon(icon, stringResource(label)) }
 }
 
 @Composable
@@ -120,89 +100,38 @@ private fun StateLine(state: DownloadState) {
         DownloadState.Queued -> StatusText(stringResource(R.string.state_queued))
         DownloadState.FetchingInfo -> {
             StatusText(stringResource(R.string.state_fetching))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            ProgressBar(null)
         }
         is DownloadState.Running -> {
-            if (state.percent > 0f) {
-                LinearProgressIndicator(progress = { (state.percent / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+            ProgressBar(state.percent.takeIf { it > 0f }?.div(100f))
             // Wrap only between the " • " parts, never inside "34.12 MB/s".
-            val line = ProgressText.format(state.line).split(" • ").joinToString(" • ") { it.replace(' ', ' ').replace("/", "/⁠") }
+            val line = ProgressText.format(state.line).split(" • ").joinToString(" • ") { it.replace(' ', '\u00A0').replace("/", "/\u2060") }
             StatusText(line.isolateLtr())
         }
         is DownloadState.Paused -> {
-            val total = state.total
-            if (total != null && total > 0) {
-                LinearProgressIndicator(progress = { (state.downloaded.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            }
+            state.total?.takeIf { it > 0 }?.let { ProgressBar(state.downloaded.toFloat() / it) }
             StatusText(stringResource(R.string.state_paused))
         }
         is DownloadState.Completed -> StatusText(stringResource(R.string.state_completed), MaterialTheme.colorScheme.primary)
         DownloadState.Canceled -> StatusText(stringResource(R.string.state_canceled))
         is DownloadState.Failed -> {
-            StatusText(stringResource(failureTitle(state.kind)), MaterialTheme.colorScheme.error)
+            StatusText(stringResource(state.kind.titleRes), MaterialTheme.colorScheme.error)
             if (state.message.isNotEmpty()) StatusText(state.message.isolateLtr(), MaterialTheme.colorScheme.error)
         }
     }
 }
 
+/** A bar at [fraction], or a moving one while it is unknown. */
 @Composable
-private fun StatusText(text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Text(text = text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun Actions(
-    state: DownloadState,
-    isDirect: Boolean,
-    onCancel: () -> Unit,
-    onPause: () -> Unit,
-    onRetry: () -> Unit,
-    onRemove: () -> Unit,
-    onCopyError: (String) -> Unit,
-) {
-    Column {
-        when (state) {
-            is DownloadState.Queued, DownloadState.FetchingInfo ->
-                IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, stringResource(R.string.task_cancel)) }
-            is DownloadState.Running -> {
-                if (isDirect) {
-                    IconButton(onClick = onPause) { Icon(Icons.Outlined.Pause, stringResource(R.string.task_pause)) }
-                }
-                IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, stringResource(R.string.task_cancel)) }
-            }
-            is DownloadState.Failed -> {
-                IconButton(onClick = onRetry) { Icon(Icons.Outlined.Refresh, stringResource(R.string.task_retry)) }
-                IconButton(onClick = { onCopyError(state.report) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.task_copy_error)) }
-                IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, stringResource(R.string.task_remove)) }
-            }
-            is DownloadState.Paused -> {
-                IconButton(onClick = onRetry) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.task_resume)) }
-                IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, stringResource(R.string.task_remove)) }
-            }
-            DownloadState.Canceled -> {
-                IconButton(onClick = onRetry) { Icon(Icons.Outlined.Refresh, stringResource(R.string.task_retry)) }
-                IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, stringResource(R.string.task_remove)) }
-            }
-            is DownloadState.Completed ->
-                IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, stringResource(R.string.task_remove)) }
-        }
+private fun ProgressBar(fraction: Float?) {
+    if (fraction == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else {
+        LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
     }
 }
 
-fun failureTitle(kind: FailureKind): Int = when (kind) {
-    FailureKind.FetchInfo -> R.string.error_fetch_info
-    FailureKind.AlreadyDownloaded -> R.string.error_already_downloaded
-    FailureKind.Storage -> R.string.error_storage
-    FailureKind.Generic -> R.string.error_download
+@Composable
+private fun StatusText(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines: Int = 2) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
-
-
-
-
-
-
-
-

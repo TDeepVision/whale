@@ -1,10 +1,10 @@
 package com.whale.app.ui.util
 
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDirection
-
 /** Wraps technical text (sizes, speeds, codecs) so it keeps left-to-right order inside RTL text. */
 fun String.isolateLtr(): String = if (isEmpty()) this else "\u2066$this\u2069"
+
+/** Keeps text that may be in any language, such as "69.00 م.ب", in one piece and in its own direction. */
+fun String.isolate(): String = if (isEmpty()) this else "\u2068$this\u2069"
 
 /** Turns yt-dlp's raw progress output into a short, readable summary. */
 object ProgressText {
@@ -24,9 +24,3 @@ object ProgressText {
         ).joinToString(" • ")
     }
 }
-
-/**
- * Lays text out by its own first strong character instead of the app's layout direction.
- * Use it for user content such as video titles, which may be in any language.
- */
-fun TextStyle.byContentDirection(): TextStyle = copy(textDirection = TextDirection.Content)
