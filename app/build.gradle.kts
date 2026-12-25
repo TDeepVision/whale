@@ -208,6 +208,7 @@ val cargoNdkBuild = tasks.register<CargoNdkTask>("cargoNdkBuild") {
     sources.from(rustSources)
     crateDir.set(rustCrate)
     cargo.set(cargoExecutable)
+    cargoHomeDir.set(cargoHome.orElse(userHome.map { File(it, ".cargo").path }))
     abis.set(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
     outputDir.set(layout.buildDirectory.dir("generated/rust/jniLibs"))
@@ -239,6 +240,9 @@ abstract class CargoNdkTask : DefaultTask() {
     @get:Internal
     abstract val cargo: Property<String>
 
+    @get:Internal
+    abstract val cargoHomeDir: Property<String>
+
     @get:Input
     abstract val abis: ListProperty<String>
 
@@ -259,9 +263,20 @@ abstract class CargoNdkTask : DefaultTask() {
         }
         arguments += listOf("-o", outputDir.get().asFile.absolutePath, "build", "--release")
 
+        // Panic messages carry source paths. Replace the local folders, or the APK shows who built it and where.
+        // Flags are separated by \u001f because the paths may contain spaces.
+        val flags = System.getenv("CARGO_ENCODED_RUSTFLAGS")?.split('\u001f')
+            ?: System.getenv("RUSTFLAGS")?.split(' ')
+            ?: emptyList()
+        val remapped = flags.filter { it.isNotBlank() } + listOf(
+            "--remap-path-prefix=${cargoHomeDir.get()}=/cargo",
+            "--remap-path-prefix=${crateDir.get().asFile.absolutePath}=/whale/rust_core",
+        )
+
         exec.exec {
             workingDir(crateDir.get().asFile)
             environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
+            environment("CARGO_ENCODED_RUSTFLAGS", remapped.joinToString("\u001f"))
             commandLine(arguments)
         }
     }
