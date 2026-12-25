@@ -1,106 +1,150 @@
+<div align="center">
+
+<img src="branding/whale-icon-1024.png" width="128" alt="Whale app icon">
+
 # Whale
 
-Open-source Android media downloader built with Jetpack Compose and Material 3 (inspired by [Seal](https://github.com/JunkFood02/Seal)), pairing [yt-dlp](https://github.com/yt-dlp/yt-dlp) with a built-in multi-connection Rust download engine (`Tokio` + `UniFFI`). Supports English and Arabic (RTL).
+**Fast, private video and audio downloads for Android.**<br>
+The site support of `yt-dlp`, with a download engine written in Rust.
 
-- **Repository:** https://github.com/TDeepVision/whale
-- **Releases:** https://github.com/TDeepVision/whale/releases
-- **Issues:** https://github.com/TDeepVision/whale/issues
-- **Maintainer:** TDeepVision
+[![Release](https://img.shields.io/github/v/release/TDeepVision/whale?label=release)](https://github.com/TDeepVision/whale/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Rust](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
 
-> **Status:** `v0.1.0` initial open-source release. Distributed exclusively via [GitHub Releases](https://github.com/TDeepVision/whale/releases) (not on Google Play or F-Droid).
+[**Download**](https://github.com/TDeepVision/whale/releases/latest) · [Features](#features) · [Performance](#performance) · [Build](#build-from-source) · [Report an issue](https://github.com/TDeepVision/whale/issues)
 
-## Core Features
+</div>
 
-- **Site & Format Selection (`yt-dlp`):** Fetch media metadata and choose video, audio-only, or combined streams with explicit quality, codec, container, subtitle, and clip range controls.
-- **Playlists:** Select and queue individual items from playlists.
-- **Multi-Connection Rust Engine:** Direct file links use HTTP range workers in Rust with SQLite-backed pause/resume across app restarts. Large and 4K YouTube streams go through `yt-dlp`, fetched in 10 MiB pieces over several parallel connections (see `docs/PERFORMANCE.md`).
-- **Queue & History:** Foreground-service execution with notifications, search/filters, and history import/export.
-- **Configuration:** Per-type output folders, network limits, cookies (WebView sign-in or Netscape file import), custom `yt-dlp` templates, dynamic Material 3 themes, and English/Arabic (RTL) UI.
-- **Zero Telemetry:** No analytics or tracking. Permissions are strictly limited to `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` (`dataSync`), and `POST_NOTIFICATIONS`.
+---
 
-## Architecture
+Paste or share a link, choose a format, and Whale does the rest. `yt-dlp` works out what a site offers, and Whale's own Rust engine downloads the media files. There are no ads, no analytics and no tracking.
 
-```text
-Compose UI (ui/feature/*)
-  └── ViewModels (Hilt)
-        └── core/download (DownloadManager, MediaInfoFetcher, Queue)
-              ├── core/ytdlp      yt-dlp via youtubedl-android
-              ├── com.whale.rust  Generated UniFFI bindings ──▶ rust_core (Tokio)
-              └── data/*          Room, DataStore, SAF / MediaStore
-```
+## Features
 
-- `app/`: Single `:app` Gradle module (`applicationId = "com.tdeepvision.whale"`, Kotlin package `com.whale.app`).
-- `rust_core/`: Rust crate (`DownloadEngine`) exposing `probe`, `download`, `pause`, `discard`, and `list_resumable` via UniFFI, built as `librust_core.so` (`reqwest` + `rustls` HTTP/1.1 range workers, bundled `rusqlite`, `Tokio`).
-- `docs/`: Technical specs (`docs/rust-engine-design.md`, `docs/PERFORMANCE.md`).
-- UniFFI Kotlin bindings (`com.whale.rust`) are generated at build time and never committed.
+**Downloading**
 
-## Requirements & Setup
+- Video and audio from YouTube, TikTok, X and [every other site `yt-dlp` supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
+- Choose quality, codec, container, audio tracks and subtitles, or save only a clip.
+- Playlists, SponsorBlock, cookies for sites that need an account, and your own `yt-dlp` command templates.
 
-| Component | Requirement |
+**Rust engine**
+
+- Downloads direct media files and plain file links over several connections, adding more only while they make the download faster.
+- Pause and resume. Progress is saved as it downloads, so it survives a lost Wi-Fi connection and closing the app.
+- Files under 10 MB use a single connection, so no mobile data is wasted on splitting them.
+- Streams the engine does not handle, such as HLS and live video, go through `yt-dlp` automatically.
+
+**Interface**
+
+- Inspired by [Seal](https://github.com/JunkFood02/Seal), built with Jetpack Compose and Material 3.
+- Monet dynamic color, dark theme, download queue and searchable history.
+- English and Arabic, with a full right-to-left layout.
+
+## Performance
+
+Medians on a Galaxy S24 Ultra over the same Wi-Fi, comparing `yt-dlp` alone with the Rust engine in Whale 1.0:
+
+| Download | Measure | `yt-dlp` only | Whale 1.0 |
+| --- | --- | ---: | ---: |
+| **X**, 1080p, 21 MB | First data | 1.7 s | **0.2 s** |
+| | Total time | 3.9 s | **1.9 s** |
+| | CPU time | 5.3 s | **2.0 s** |
+| **TikTok**, 2.6 MB | First data | 1.8 s | **0.2 s** |
+| | Total time | 1.8 s | **1.5 s** |
+| **YouTube 4K**, 770 MB | First data | 2.2 s | **0.3 s** |
+| | CPU time | 33.6 s | **23.5 s** |
+| | Average speed | 37.6 MB/s | 38.3 MB/s |
+| | Total time | 28.7 s | 28.4 s |
+
+Times start at the last tap, once the formats are loaded. For X, Whale also picks the direct file instead of HLS at the same resolution. Large 4K downloads start sooner and use less CPU, but take about the same total time. The YouTube figures come from a build shortly before 1.0. Method and details: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Install
+
+Whale needs **Android 10 (API 29)** or newer. Get the APK from the [latest release](https://github.com/TDeepVision/whale/releases/latest):
+
+| APK | For |
 | --- | --- |
-| **JDK** | 17+ (verified on JDK 21) |
-| **Android SDK** | `compileSdk` 37, `minSdk` 29 |
-| **Android NDK** | `30.0.16248370` |
-| **Rust** | `1.100` / stable (`edition = 2024`) |
-| **`cargo-ndk`** | Latest (`cargo install cargo-ndk`) |
+| `app-arm64-v8a-release.apk` | Most phones from recent years |
+| `app-armeabi-v7a-release.apk` | Older 32-bit phones |
+| `app-x86_64-release.apk`, `app-x86-release.apk` | Emulators and x86 devices |
+| `app-universal-release.apk` | Any device, if you are not sure (larger download) |
 
-1. **Install Rust Android targets:**
+- The application ID is `com.tdeepvision.whale`.
+- Official APKs are published only on GitHub Releases, and all are signed with the same Whale release key. New versions install over old ones and keep your data.
+- If Android refuses an update because the signatures differ, one of the two APKs did not come from here.
+- Each release lists the SHA-256 of every APK.
+
+Whale asks only for network access, notifications and the foreground service that keeps downloads running.
+
+## Build from Source
+
+| Tool | Version |
+| --- | --- |
+| JDK | 17 or newer (21 recommended) |
+| Android SDK | Platform 37 |
+| Android NDK | `30.0.16248370` |
+| Rust | 1.100 or newer |
+| `cargo-ndk` | Latest |
+
+1. Add the Rust targets and `cargo-ndk`:
 
    ```bash
    rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
    cargo install cargo-ndk
    ```
 
-2. **Configure `local.properties`** (git-ignored) at the repository root:
+2. Clone the repository, and set `ANDROID_HOME` or put `sdk.dir` in `local.properties`:
 
-   ```properties
-   sdk.dir=C\:\\Users\\<user>\\AppData\\Local\\Android\\Sdk
+   ```bash
+   git clone https://github.com/TDeepVision/whale.git
+   cd whale
    ```
 
-## Build & Signing
+3. Build. Gradle compiles the Rust engine and generates its Kotlin bindings for you:
 
-```powershell
-.\gradlew.bat assembleDebug      # Debug APK (com.tdeepvision.whale.debug)
-.\gradlew.bat assembleRelease    # Release APKs per ABI + universal APK
+   ```bash
+   ./gradlew assembleDebug      # use gradlew.bat on Windows
+   ./gradlew assembleRelease
+   ```
+
+The APKs are written to `app/build/outputs/apk/`. To sign releases with your own key, copy `keystore.properties.example` to `keystore.properties` and fill it in. Without it, release builds are signed with the debug key and are only for testing.
+
+**Run the checks**
+
+```bash
+./gradlew testDebugUnitTest lintDebug
+cd rust_core && cargo test
 ```
 
-*(Use `./gradlew` on Linux/macOS. Outputs are written to `app/build/outputs/apk/<buildType>/`.)*
+**Project layout**
 
-### Release Signing Rules
-
-- Release builds read signing credentials from `keystore.properties` (see `keystore.properties.example`) or environment variables: `WHALE_KEYSTORE_FILE`, `WHALE_KEYSTORE_PASSWORD`, `WHALE_KEY_ALIAS`, and `WHALE_KEY_PASSWORD`.
-- Generate a release keystore if building your own distribution:
-
-  ```bash
-  keytool -genkeypair -v -keystore release.jks -alias whale -keyalg RSA -keysize 4096 -validity 10000
-  ```
-
-- Without signing credentials, Gradle falls back to the debug key for local testing only.
-- **Strict Rule:** Never commit `*.jks`, `*.keystore`, `keystore.properties`, or `local.properties`. Keep an offline backup of your keystore; Android requires updates to use the exact same signing key.
-- R8 resource shrinking is enabled with obfuscation disabled (`app/proguard-rules.pro`) to preserve `yt-dlp` reflection and UniFFI/JNA bindings.
-
-## Verification & Testing
-
-```powershell
-.\gradlew.bat test               # JVM unit tests
-.\gradlew.bat lint               # Android Lint
-cd rust_core && cargo test && cargo clippy --all-targets -- -D warnings
+```text
+app/         Android app: Compose UI, Hilt, Room, DataStore, yt-dlp integration
+rust_core/   Download engine: Tokio, reqwest, SQLite, exposed to Kotlin through UniFFI
+docs/        Engine design and performance notes
 ```
-
-- Instrumented tests (`app/src/androidTest`) modify app storage; run them only on a disposable emulator or test device.
-
-## License & Attribution
-
-- Licensed under **GNU GPL v3.0** ([LICENSE](LICENSE)).
-- Adapts UI/workflow patterns from [Seal](https://github.com/JunkFood02/Seal) (GPL-3.0) and bundles `yt-dlp` / `FFmpeg` via `youtubedl-android`. See [NOTICE.md](NOTICE.md).
 
 ## Contributing
 
-We welcome any developer who wants to collaborate with the team to accelerate, develop, and polish **Whale**.
+Issues and pull requests are welcome. Branch from `main`, keep each change focused, make sure the checks above pass, and add new interface text in both English (`values/`) and Arabic (`values-ar/`).
 
-1. **Fork and branch from `main`**, keeping each pull request focused and well-scoped.
-2. All JVM tests, Android Lint, `cargo test`, and `cargo clippy` checks must pass before merging.
-3. Declare dependencies exclusively in `gradle/libs.versions.toml` and localize all UI strings in both `values/` and `values-ar/`.
-4. Never commit keystores, credentials, local paths, or media files.
+## Support
 
-> **Legal Notice:** Download only content you own or have explicit permission to download, in compliance with applicable copyright laws and platform terms.
+If Whale is useful to you, you can support its development on Ko-fi:
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-tdeepvision-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/tdeepvision)
+
+## Credits
+
+- [Seal](https://github.com/JunkFood02/Seal) by JunkFood02, whose design and `yt-dlp` integration Whale builds on.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), which makes the site support possible.
+- [youtubedl-android](https://github.com/yausername/youtubedl-android), [FFmpeg](https://ffmpeg.org) and [aria2](https://aria2.github.io).
+
+Full notices are in [NOTICE.md](NOTICE.md).
+
+## License
+
+Whale is free software under the [GNU General Public License v3.0](LICENSE).
+
+Download only content you own or have permission to download, and respect copyright law and each site's terms.

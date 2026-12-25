@@ -1,6 +1,6 @@
 # whale: Rust Direct-Download Engine (Kotlin + Rust 1.100 + UniFFI) — Design
 
-> Approved design; lives at `docs/rust-engine-design.md`. Crate: `rust_core/`. Phase plans: `docs/superpowers/plans/`.
+> Approved design; lives at `docs/rust-engine-design.md`. Crate: `rust_core/`.
 
 ## 1. Intent
 
