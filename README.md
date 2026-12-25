@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="branding/whale-icon-1024.png" width="128" alt="Whale app icon">
+<img src="branding/whale-icon-rounded.png" width="170" alt="Whale app icon">
 
 # Whale
 
@@ -12,13 +12,31 @@ The site support of `yt-dlp`, with a download engine written in Rust.
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
 
-[**Download**](https://github.com/TDeepVision/whale/releases/latest) · [Features](#features) · [Performance](#performance) · [Build](#build-from-source) · [Report an issue](https://github.com/TDeepVision/whale/issues)
+[**Download**](https://github.com/TDeepVision/whale/releases/latest) · [Screenshots](#-screenshots) · [Features](#features) · [Performance](#performance) · [Build](#build-from-source) · [Report an issue](https://github.com/TDeepVision/whale/issues)
 
 </div>
 
 ---
 
 Paste or share a link, choose a format, and Whale does the rest. `yt-dlp` works out what a site offers, and Whale's own Rust engine downloads the media files. There are no ads, no analytics and no tracking.
+
+## 📱 Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="30%" alt="Home screen with the video link field">
+  &nbsp;
+  <img src="docs/screenshots/settings.png" width="30%" alt="Settings">
+  &nbsp;
+  <img src="docs/screenshots/look-and-feel.png" width="30%" alt="Look and feel: color palettes, dynamic color and dark theme">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/format-settings.png" width="30%" alt="Format settings for audio and video">
+  &nbsp;
+  <img src="docs/screenshots/custom-command.png" width="30%" alt="Custom yt-dlp command templates">
+  &nbsp;
+  <img src="docs/screenshots/queue.png" width="30%" alt="Download queue">
+</p>
 
 ## Features
 
