@@ -23,20 +23,30 @@ Paste or share a link, choose a format, and Whale does the rest. `yt-dlp` works 
 ## 📱 Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="30%" alt="Home screen with the video link field">
+  <img src="docs/screenshots/home.png" width="30%" alt="Home screen during a download">
   &nbsp;
-  <img src="docs/screenshots/settings.png" width="30%" alt="Settings">
+  <img src="docs/screenshots/configure.png" width="30%" alt="Settings before a download: type, format and extras">
   &nbsp;
-  <img src="docs/screenshots/look-and-feel.png" width="30%" alt="Look and feel: color palettes, dynamic color and dark theme">
+  <img src="docs/screenshots/format-selection.png" width="30%" alt="Format selection with quality and size">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/format-settings.png" width="30%" alt="Format settings for audio and video">
+  <img src="docs/screenshots/queue.png" width="30%" alt="Queue with speed, time left and pause">
+  &nbsp;
+  <img src="docs/screenshots/downloads.png" width="30%" alt="Finished downloads filtered by site">
   &nbsp;
   <img src="docs/screenshots/custom-command.png" width="30%" alt="Custom yt-dlp command templates">
-  &nbsp;
-  <img src="docs/screenshots/queue.png" width="30%" alt="Download queue">
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/look-and-feel-dark.png" width="30%" alt="Look and feel in the dark theme">
+  &nbsp;
+  <img src="docs/screenshots/look-and-feel-light.png" width="30%" alt="Look and feel in the light theme">
+  &nbsp;
+  <img src="docs/screenshots/settings.png" width="30%" alt="Settings">
+</p>
+
+<p align="center"><sub>Films shown: open movies by <a href="https://video.blender.org">Blender</a>.</sub></p>
 
 ## Features
 
