@@ -161,7 +161,7 @@ private fun FormatGrid(sheet: Sheet.Formats, audioMode: Boolean, canClip: Boolea
         item("suggested-header", fullWidth, "header") { SectionHeader(R.string.format_suggested) }
         item("suggested", fullWidth, "format") {
             FormatCell(
-                title = suggested.selected.joinToString(" + ") { it.format ?: it.formatId.orEmpty() }.isolateLtr().ifEmpty { info.title },
+                title = suggested.label.isolateLtr().ifEmpty { info.title },
                 details = listOf(rememberSizeFormatter()(suggested.approxSizeBytes)),
                 selected = sheet.selection.isEmpty,
                 onClick = viewModel::onSuggestedSelected,

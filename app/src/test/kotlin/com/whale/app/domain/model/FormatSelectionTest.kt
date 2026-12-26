@@ -173,6 +173,23 @@ class FormatSelectionTest {
     }
 
     @Test
+    fun `the label of a merged format does not say audio only`() {
+        val video = videoOnly2.copy(format = "248 - 1920x1080 (1080p)")
+        val audio = audio2.copy(format = "251 - audio only (medium)")
+
+        val merged = FormatSelection(listOf(video, audio))
+        assertEquals("248 - 1920x1080 (1080p) + 251 (medium)", merged.label)
+        assertEquals("yt-dlp still gets both ids", "248+251", merged.formatIdString)
+
+        val single = combined.copy(format = "248 - 1920x1080 (1080p)+251 - audio only (medium)")
+        assertEquals("248 - 1920x1080 (1080p)+251 (medium)", FormatSelection(listOf(single)).label)
+
+        assertEquals("251 - audio only (medium)", FormatSelection(listOf(audio)).label)
+        assertEquals("137 + 140", FormatSelection(listOf(videoOnly, audio1)).label)
+        assertEquals("", FormatSelection().label)
+    }
+
+    @Test
     fun `the suggestion follows the chosen type, whatever the lookup picked`() {
         val info = VideoInfo(formats = listOf(audio1, audio2, combined, videoOnly), requestedFormats = listOf(videoOnly, audio2))
 

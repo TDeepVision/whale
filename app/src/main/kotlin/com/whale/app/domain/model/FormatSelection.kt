@@ -31,6 +31,11 @@ data class FormatSelection(val selected: List<Format> = emptyList()) {
     val formatIdString: String
         get() = selected.sortedBy { it.isAudioOnly }.joinToString("+") { it.formatId.orEmpty() }
 
+    /** The streams by yt-dlp's own names. Next to a video, "audio only" would suggest that the video is left out. */
+    val label: String
+        get() = selected.joinToString(" + ") { it.format ?: it.formatId.orEmpty() }
+            .let { if (isAudioOnly) it else it.replace(" - audio only", "") }
+
     val mergeAudioStreams: Boolean get() = selected.count { it.isAudioOnly } > 1
 
     val isAudioOnly: Boolean get() = selected.isNotEmpty() && selected.all { it.isAudioOnly }
